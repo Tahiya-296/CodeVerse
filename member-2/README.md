@@ -11,7 +11,7 @@ Member 2 backend work for the existing React and Vite application. The backend w
 - `member-2/tests/` contains backend tests that can mock Judge0.
 - `member-2/docs/API_CONTRACT.md` defines the frontend-facing contract.
 
-The frontend uses `c`, `cpp`, and `java` language identifiers. Its Run handler sends `language`, `sourceCode`, and `input`, then polls by token and updates the existing result state. The stdin and output/error panels remain in `src/components/CompilerWorkspace.jsx`.
+The current frontend uses `c`, `cpp`, and `java` language identifiers, but its Run button is still a placeholder. The Judge0 service is reusable by the serverless API layer; frontend hookup is a later integration task. The service accepts the current field concepts: language, source code, and standard input.
 
 ## Environment
 
@@ -22,7 +22,7 @@ Configure these server-side Vercel environment variables for the selected Judge0
 - `JUDGE0_API_HOST`: provider host header, if required.
 - `JUDGE0_LANGUAGE_C`, `JUDGE0_LANGUAGE_CPP`, `JUDGE0_LANGUAGE_JAVA`: IDs from the configured instance's language listing.
 
-Only set credentials required by your provider. Never add secrets to Vite variables or client code. Confirm language ID variables against the configured instance's language listing before use. No Judge0 URL or credentials are configured in this repository, so no IDs are assumed and live connectivity has not been claimed.
+The service sends `JUDGE0_API_KEY` as `X-RapidAPI-Key` and `JUDGE0_API_HOST` as `X-RapidAPI-Host` when set. Only set credentials required by your provider. Never add secrets to Vite variables or client code. Confirm each language ID against the configured instance's `/languages` listing before use. No Judge0 URL or credentials are configured in this repository, so no IDs are assumed and live connectivity has not been claimed.
 
 Copy `.env.example` to `.env.local` for local server-side configuration. Local `.env*` files are ignored by Git. Do not commit them.
 
@@ -32,7 +32,9 @@ Vite alone does not serve Vercel `/api` functions. Install/use the Vercel CLI an
 
 ## API and testing
 
-Read [the API contract](docs/API_CONTRACT.md) for request, polling, result, and error shapes. Run `npm test` for dependency-free tests with mocked Judge0 responses; these do not prove live provider connectivity. Live checks require valid server-side provider configuration.
+`member-2/services/judge0Service.js` provides asynchronous submission creation and result retrieval. It passes stdin, applies CPU, wall-time, and memory limits, validates provider responses, and maps network, timeout, authentication, rate-limit, and provider errors to safe service errors. Run `npm test` for dependency-free tests with mocked responses; these do not prove live provider connectivity. Live checks require valid server-side provider configuration.
+
+Read [the API contract](docs/API_CONTRACT.md) for the frontend-facing request, result, and error shapes. The API route and frontend integration lifecycle are documented for later implementation work.
 
 ## Deployment
 

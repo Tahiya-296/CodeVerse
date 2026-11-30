@@ -1,6 +1,6 @@
 # CodeVerse API contract
 
-This contract adapts to the current frontend in `src/components/CompilerWorkspace.jsx`. The existing language selector emits `c`, `cpp`, or `java`; the editor draft maps to `sourceCode`; standard input state maps to `input`. The existing Run handler calls this API and polls the returned token.
+This contract is designed around the current frontend in `src/components/CompilerWorkspace.jsx`. The existing language selector emits `c`, `cpp`, or `java`; the editor draft maps to `sourceCode`; standard input state maps to `input`. The current Run handler is still a placeholder; connecting it to these routes is a later integration task.
 
 ## Create a submission
 
@@ -91,4 +91,4 @@ Expected codes include `INVALID_REQUEST`, `INVALID_LANGUAGE`, `SOURCE_REQUIRED`,
 
 ## Frontend integration
 
-The workspace POSTs `{ language, sourceCode: drafts[language], input }`, polls the returned token using the result endpoint, and updates its existing output/error state. Polling stops when `processing` is false or after 60 seconds; result retrieval never submits the program again.
+When frontend integration is implemented, the workspace should POST `{ language, sourceCode: drafts[language], input }`, poll the returned token using the result endpoint, and update its existing output/error panels. Polling should stop when `processing` is false or after a bounded timeout; result retrieval must not submit the program again.

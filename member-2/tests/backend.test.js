@@ -61,6 +61,7 @@ test('Judge0 submission uses the configured language ID and stdin', async () => 
   assert.deepEqual(result, { token: 'submission_123' })
   assert.equal(request.url, 'https://judge.example/api/submissions?base64_encoded=false&wait=false')
   assert.equal(request.options.headers['X-RapidAPI-Key'], 'test-key')
+  assert.equal(request.options.headers['X-RapidAPI-Host'], 'judge.example')
   assert.deepEqual(JSON.parse(request.options.body), {
     language_id: 54, source_code: 'int main(){}', stdin: '42\n',
     cpu_time_limit: 2, wall_time_limit: 5, memory_limit: 256000,
@@ -118,6 +119,56 @@ test('Judge0 network failures are returned as safe service errors', async () => 
     assert.equal(error.code, 'JUDGE0_UNAVAILABLE')
     assert.equal(error.message, 'Could not connect to Judge0.')
     assert.equal(error.httpStatus, 502)
+    return true
+  })
+})
+
+test('Judge0 authentication and rate-limit responses use safe actionable errors', async () => {
+  for (const [status, code, httpStatus] of [
+    [401, 'JUDGE0_AUTH_FAILED', 502],
+    [403, 'JUDGE0_AUTH_FAILED', 502],
+    [429, 'JUDGE0_RATE_LIMITED', 503],
+  ]) {
+    globalThis.fetch = async () => response(status, { message: 'private provider details' })
+    await assert.rejects(getSubmission('valid-token', { JUDGE0_API_URL: 'https://judge.example/api' }), (error) => {
+      assert.equal(error.code, code)
+      assert.equal(error.httpStatus, httpStatus)
+      assert.equal(error.message.includes('private provider details'), false)
+      return true
+    })
+  }
+})
+
+test('Judge0 configuration and direct service inputs are validated before network calls', async () => {
+  let called = false
+  globalThis.fetch = async () => { called = true; return response(201, { token: 'tok' }) }
+
+  await assert.rejects(createSubmission({ language: 'python', sourceCode: 'print(1)', input: '' }, {
+    JUDGE0_API_URL: 'https://judge.example/api',
+  }), { code: 'INVALID_LANGUAGE', httpStatus: 400 })
+  await assert.rejects(createSubmission({ language: 'c', sourceCode: '', input: '' }, {
+    JUDGE0_API_URL: 'https://judge.example/api', JUDGE0_LANGUAGE_C: '11',
+  }), { code: 'INVALID_SOURCE_CODE', httpStatus: 400 })
+  await assert.rejects(getSubmission('../invalid', { JUDGE0_API_URL: 'https://judge.example/api' }), {
+    code: 'INVALID_TOKEN', httpStatus: 400,
+  })
+  await assert.rejects(getSubmission('valid-token', { JUDGE0_API_URL: 'https://user:secret@judge.example/api' }), {
+    code: 'JUDGE0_NOT_CONFIGURED', httpStatus: 503,
+  })
+
+  assert.equal(called, false)
+})
+
+test('Judge0 request timeout is distinguished from a connection failure', async () => {
+  globalThis.fetch = async () => {
+    const error = new Error('internal timeout detail')
+    error.name = 'TimeoutError'
+    throw error
+  }
+  await assert.rejects(getSubmission('valid-token', { JUDGE0_API_URL: 'https://judge.example/api' }), (error) => {
+    assert.equal(error.code, 'JUDGE0_TIMEOUT')
+    assert.equal(error.httpStatus, 504)
+    assert.equal(error.message, 'Judge0 did not respond before the request timed out.')
     return true
   })
 })

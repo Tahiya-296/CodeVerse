@@ -1,4 +1,4 @@
-import { getJudge0LanguageId } from '../utils/languageConfig.js'
+import { getJudge0LanguageId, supportedLanguages } from '../utils/languageConfig.js'
 
 const REQUEST_TIMEOUT_MS = 8000
 
@@ -23,6 +23,9 @@ function getConfig(env = process.env) {
   }
   if (baseUrl.protocol !== 'https:' && !(baseUrl.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(baseUrl.hostname))) {
     throw new Judge0Error('JUDGE0_NOT_CONFIGURED', 'Judge0 service URL must use HTTPS.', 503)
+  }
+  if (baseUrl.username || baseUrl.password || baseUrl.search || baseUrl.hash) {
+    throw new Judge0Error('JUDGE0_NOT_CONFIGURED', 'Judge0 service URL must not contain credentials or query parameters.', 503)
   }
 
   return { baseUrl: baseUrl.toString().replace(/\/+$/, ''), env }
@@ -51,6 +54,12 @@ async function request(path, options, config = getConfig(), notFoundIsToken = fa
   }
 
   if (response.status === 404 && notFoundIsToken) throw new Judge0Error('INVALID_TOKEN', 'Submission was not found.', 404)
+  if (response.status === 401 || response.status === 403) {
+    throw new Judge0Error('JUDGE0_AUTH_FAILED', 'Judge0 rejected the configured credentials.', 502)
+  }
+  if (response.status === 429) {
+    throw new Judge0Error('JUDGE0_RATE_LIMITED', 'Judge0 is temporarily rate limiting requests.', 503)
+  }
   if (!response.ok) throw new Judge0Error('JUDGE0_UNAVAILABLE', 'Judge0 could not process the request.')
 
   try {
@@ -61,6 +70,16 @@ async function request(path, options, config = getConfig(), notFoundIsToken = fa
 }
 
 export async function createSubmission({ language, sourceCode, input }, env = process.env) {
+  if (!supportedLanguages.includes(language)) {
+    throw new Judge0Error('INVALID_LANGUAGE', 'Unsupported programming language.', 400)
+  }
+  if (typeof sourceCode !== 'string' || sourceCode.trim().length === 0) {
+    throw new Judge0Error('INVALID_SOURCE_CODE', 'Source code must be a non-empty string.', 400)
+  }
+  if (input !== undefined && typeof input !== 'string') {
+    throw new Judge0Error('INVALID_INPUT', 'Standard input must be a string.', 400)
+  }
+
   const languageId = getJudge0LanguageId(language, env)
   if (!languageId) throw new Judge0Error('JUDGE0_NOT_CONFIGURED', `Judge0 language ID for ${language} is not configured.`, 503)
 
@@ -70,7 +89,7 @@ export async function createSubmission({ language, sourceCode, input }, env = pr
     body: JSON.stringify({
       language_id: languageId,
       source_code: sourceCode,
-      stdin: input,
+      stdin: input ?? '',
       cpu_time_limit: 2,
       wall_time_limit: 5,
       memory_limit: 256000,
@@ -84,6 +103,10 @@ export async function createSubmission({ language, sourceCode, input }, env = pr
 }
 
 export async function getSubmission(token, env = process.env) {
+  if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(token)) {
+    throw new Judge0Error('INVALID_TOKEN', 'Submission token is invalid.', 400)
+  }
+
   const config = getConfig(env)
   const result = await request(`/submissions/${encodeURIComponent(token)}?base64_encoded=false`, { method: 'GET' }, config, true)
   if (!result || typeof result !== 'object' || !result.status || typeof result.status.id !== 'number') {
