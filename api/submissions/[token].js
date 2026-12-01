@@ -6,6 +6,8 @@ function sendError(res, httpStatus, code, message) {
 }
 
 export default async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store')
+
   if (req.method !== 'GET') {
     res.setHeader('Allow', 'GET')
     return sendError(res, 405, 'METHOD_NOT_ALLOWED', 'Use GET to retrieve a submission.')

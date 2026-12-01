@@ -36,6 +36,8 @@ The endpoint must not return provider credentials or internal stack traces.
 
 `GET /api/submissions/:token`
 
+Responses are sent with `Cache-Control: no-store`. Judge0 status IDs 1 (`In Queue`) and 2 (`Processing`) are returned with `processing: true`. Any other valid Judge0 status is treated as a completed result with `processing: false`; the Judge0 status description and available result fields are passed through without claiming that compilation or execution succeeded.
+
 While Judge0 is processing, return HTTP 200 with:
 
 ```json
@@ -87,7 +89,7 @@ Errors use this shape:
 }
 ```
 
-Expected codes include `INVALID_REQUEST`, `INVALID_CONTENT_TYPE`, `INVALID_CONTENT_LENGTH`, `INVALID_LANGUAGE`, `SOURCE_REQUIRED`, `SOURCE_TOO_LARGE`, `INPUT_TOO_LARGE`, `REQUEST_TOO_LARGE`, `INVALID_TOKEN`, `JUDGE0_NOT_CONFIGURED`, `JUDGE0_AUTH_FAILED`, `JUDGE0_RATE_LIMITED`, and `JUDGE0_UNAVAILABLE`. Validation errors use appropriate 4xx status codes, an unknown token is 404 when the provider confirms it, missing server configuration is 503, and provider/network failures are 502 or 504. The execution request must use `Content-Type: application/json`.
+Expected codes include `INVALID_REQUEST`, `INVALID_CONTENT_TYPE`, `INVALID_CONTENT_LENGTH`, `INVALID_LANGUAGE`, `SOURCE_REQUIRED`, `SOURCE_TOO_LARGE`, `INPUT_TOO_LARGE`, `REQUEST_TOO_LARGE`, `INVALID_TOKEN`, `JUDGE0_NOT_CONFIGURED`, `JUDGE0_AUTH_FAILED`, `JUDGE0_RATE_LIMITED`, `JUDGE0_INVALID_RESPONSE`, `JUDGE0_UNAVAILABLE`, and `JUDGE0_TIMEOUT`. Validation errors use appropriate 4xx status codes, an unknown token is 404 when the provider confirms it, missing server configuration is 503, and provider/network failures are 502 or 504. The execution request must use `Content-Type: application/json`.
 
 ## Frontend integration
 

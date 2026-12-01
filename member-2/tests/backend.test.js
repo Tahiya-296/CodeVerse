@@ -302,6 +302,75 @@ test('result endpoint returns Judge0 processing state', async () => {
   const res = mockResponse()
   await submissionHandler({ method: 'GET', query: { token: 'valid-token' } }, res)
   assert.equal(res.statusCode, 200)
+  assert.equal(res.headers['Cache-Control'], 'no-store')
   assert.equal(res.payload.processing, true)
   assert.equal(res.payload.status, 'In Queue')
+})
+
+test('result endpoint preserves actual accepted output, execution time, and memory', async () => {
+  process.env.JUDGE0_API_URL = 'https://judge.example/api'
+  let requestedUrl
+  globalThis.fetch = async (url) => {
+    requestedUrl = url
+    return response(200, {
+      token: 'accepted-token', status: { id: 3, description: 'Accepted' },
+      stdout: '42\n', time: '0.01', memory: 1234,
+    })
+  }
+
+  const res = mockResponse()
+  await submissionHandler({ method: 'GET', query: { token: 'accepted-token' } }, res)
+  assert.equal(requestedUrl, 'https://judge.example/api/submissions/accepted-token?base64_encoded=false')
+  assert.equal(res.statusCode, 200)
+  assert.deepEqual(res.payload, {
+    success: true, token: 'accepted-token', status: 'Accepted', processing: false,
+    stdout: '42\n', stderr: null, compileOutput: null, message: null,
+    executionTime: '0.01', memory: 1234,
+  })
+})
+
+test('result endpoint preserves compilation and runtime errors as completed Judge0 results', async () => {
+  process.env.JUDGE0_API_URL = 'https://judge.example/api'
+  const judgeResults = [
+    {
+      token: 'compile-token', status: { id: 6, description: 'Compilation Error' },
+      compile_output: 'main.c:1: error: expected expression',
+    },
+    {
+      token: 'runtime-token', status: { id: 11, description: 'Runtime Error (NZEC)' },
+      stderr: 'division by zero', message: 'process exited with code 1', time: '0.02', memory: 2048,
+    },
+    {
+      token: 'tle-token', status: { id: 5, description: 'Time Limit Exceeded' },
+      time: '2.00', memory: 4096,
+    },
+  ]
+
+  for (const judgeResult of judgeResults) {
+    globalThis.fetch = async () => response(200, judgeResult)
+    const res = mockResponse()
+    await submissionHandler({ method: 'GET', query: { token: judgeResult.token } }, res)
+
+    assert.equal(res.statusCode, 200)
+    assert.equal(res.payload.success, true)
+    assert.equal(res.payload.processing, false)
+    assert.equal(res.payload.status, judgeResult.status.description)
+    assert.equal(res.payload.compileOutput, judgeResult.compile_output ?? null)
+    assert.equal(res.payload.stderr, judgeResult.stderr ?? null)
+    assert.equal(res.payload.message, judgeResult.message ?? null)
+    assert.equal(res.payload.executionTime, judgeResult.time ?? null)
+    assert.equal(res.payload.memory, judgeResult.memory ?? null)
+  }
+})
+
+test('result endpoint returns a safe not-found response when Judge0 rejects the token', async () => {
+  process.env.JUDGE0_API_URL = 'https://judge.example/api'
+  globalThis.fetch = async () => response(404, { message: 'private provider details' })
+  const res = mockResponse()
+  await submissionHandler({ method: 'GET', query: { token: 'unknown-token' } }, res)
+  assert.equal(res.statusCode, 404)
+  assert.deepEqual(res.payload, {
+    success: false, status: 'Error',
+    error: { code: 'INVALID_TOKEN', message: 'Submission was not found.' },
+  })
 })
