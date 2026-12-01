@@ -3,7 +3,7 @@ import { afterEach, test } from 'node:test'
 import executeHandler from '../../api/execute.js'
 import submissionHandler from '../../api/submissions/[token].js'
 import { createSubmission, getSubmission, Judge0Error } from '../services/judge0Service.js'
-import { validateExecuteRequest, isValidSubmissionToken } from '../utils/validation.js'
+import { MAX_BODY_BYTES, validateExecuteRequest, isValidSubmissionToken } from '../utils/validation.js'
 
 const originalFetch = globalThis.fetch
 const originalEnv = { ...process.env }
@@ -179,10 +179,111 @@ test('execution endpoint rejects wrong methods and malformed payloads', async ()
   assert.equal(methodResponse.statusCode, 405)
   assert.equal(methodResponse.headers.Allow, 'POST')
 
+  const typeResponse = mockResponse()
+  await executeHandler({ method: 'POST', headers: { 'content-type': 'application/jsonp' }, body: {} }, typeResponse)
+  assert.equal(typeResponse.statusCode, 415)
+
+  const lengthResponse = mockResponse()
+  await executeHandler({
+    method: 'POST', headers: { 'content-type': 'application/json', 'content-length': '12bytes' }, body: {},
+  }, lengthResponse)
+  assert.equal(lengthResponse.statusCode, 400)
+  assert.equal(lengthResponse.payload.error.code, 'INVALID_CONTENT_LENGTH')
+
+  const declaredSizeResponse = mockResponse()
+  await executeHandler({
+    method: 'POST', headers: {
+      'content-type': 'application/json', 'content-length': String(MAX_BODY_BYTES + 1),
+    }, body: { language: 'c', sourceCode: 'int main() {}' },
+  }, declaredSizeResponse)
+  assert.equal(declaredSizeResponse.statusCode, 413)
+  assert.equal(declaredSizeResponse.payload.error.code, 'REQUEST_TOO_LARGE')
+
   const bodyResponse = mockResponse()
   await executeHandler({ method: 'POST', headers: { 'content-type': 'application/json' }, body: {} }, bodyResponse)
   assert.equal(bodyResponse.statusCode, 400)
   assert.equal(bodyResponse.payload.error.code, 'INVALID_LANGUAGE')
+
+  for (const [body, code] of [
+    [[], 'INVALID_REQUEST'],
+    [{ language: 'c' }, 'SOURCE_REQUIRED'],
+    [{ language: 'python', sourceCode: 'print(1)' }, 'INVALID_LANGUAGE'],
+  ]) {
+    const validationResponse = mockResponse()
+    await executeHandler({
+      method: 'POST', headers: { 'content-type': 'application/json' }, body,
+    }, validationResponse)
+    assert.equal(validationResponse.statusCode, 400)
+    assert.equal(validationResponse.payload.error.code, code)
+  }
+
+  const sourceResponse = mockResponse()
+  await executeHandler({
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: { language: 'c', sourceCode: 'x'.repeat(100 * 1024 + 1) },
+  }, sourceResponse)
+  assert.equal(sourceResponse.statusCode, 413)
+  assert.equal(sourceResponse.payload.error.code, 'SOURCE_TOO_LARGE')
+
+  const bodySizeResponse = mockResponse()
+  await executeHandler({
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: { ignored: 'x'.repeat(181 * 1024) },
+  }, bodySizeResponse)
+  assert.equal(bodySizeResponse.statusCode, 413)
+  assert.equal(bodySizeResponse.payload.error.code, 'REQUEST_TOO_LARGE')
+})
+
+test('execution endpoint submits the contract fields to Judge0 and returns its token', async () => {
+  process.env.JUDGE0_API_URL = 'https://judge.example/api'
+  process.env.JUDGE0_LANGUAGE_C = '11'
+  let request
+  globalThis.fetch = async (url, options) => {
+    request = { url, options }
+    return response(201, { token: 'c-token_1' })
+  }
+
+  const res = mockResponse()
+  await executeHandler({
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: { language: 'c', sourceCode: 'int main(void) { return 0; }', input: 'stdin line\n' },
+  }, res)
+
+  assert.equal(request.url, 'https://judge.example/api/submissions?base64_encoded=false&wait=false')
+  assert.deepEqual(JSON.parse(request.options.body), {
+    language_id: 11,
+    source_code: 'int main(void) { return 0; }',
+    stdin: 'stdin line\n',
+    cpu_time_limit: 2,
+    wall_time_limit: 5,
+    memory_limit: 256000,
+  })
+  assert.equal(res.statusCode, 202)
+  assert.deepEqual(res.payload, { success: true, token: 'c-token_1', status: 'Processing' })
+})
+
+test('execution endpoint returns safe Judge0 and configuration errors', async () => {
+  process.env.JUDGE0_API_URL = 'https://judge.example/api'
+  process.env.JUDGE0_LANGUAGE_CPP = '22'
+  globalThis.fetch = async () => response(403, { message: 'secret provider details' })
+
+  const providerResponse = mockResponse()
+  await executeHandler({
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: { language: 'cpp', sourceCode: 'int main() {}', input: '' },
+  }, providerResponse)
+  assert.equal(providerResponse.statusCode, 502)
+  assert.equal(providerResponse.payload.error.code, 'JUDGE0_AUTH_FAILED')
+  assert.equal(JSON.stringify(providerResponse.payload).includes('secret provider details'), false)
+
+  delete process.env.JUDGE0_API_URL
+  const configurationResponse = mockResponse()
+  await executeHandler({
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: { language: 'cpp', sourceCode: 'int main() {}', input: '' },
+  }, configurationResponse)
+  assert.equal(configurationResponse.statusCode, 503)
+  assert.equal(configurationResponse.payload.error.code, 'JUDGE0_NOT_CONFIGURED')
 })
 
 test('result endpoint validates the token before calling Judge0', async () => {

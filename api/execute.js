@@ -5,18 +5,35 @@ function sendError(res, httpStatus, code, message) {
   return res.status(httpStatus).json({ success: false, status: 'Error', error: { code, message } })
 }
 
+function getBodySizeBytes(body) {
+  try {
+    return Buffer.byteLength(JSON.stringify(body) ?? '', 'utf8')
+  } catch {
+    return Number.POSITIVE_INFINITY
+  }
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST')
     return sendError(res, 405, 'METHOD_NOT_ALLOWED', 'Use POST for code execution.')
   }
 
-  if (!req.headers['content-type']?.toLowerCase().includes('application/json')) {
+  const contentType = req.headers?.['content-type']
+  const mediaType = typeof contentType === 'string' ? contentType.split(';', 1)[0].trim().toLowerCase() : ''
+  if (mediaType !== 'application/json') {
     return sendError(res, 415, 'INVALID_CONTENT_TYPE', 'Content-Type must be application/json.')
   }
 
-  const contentLength = Number(req.headers['content-length'] || 0)
+  const rawContentLength = req.headers?.['content-length']
+  if (rawContentLength !== undefined && !/^\d+$/.test(String(rawContentLength))) {
+    return sendError(res, 400, 'INVALID_CONTENT_LENGTH', 'Content-Length must be a non-negative integer.')
+  }
+  const contentLength = Number(rawContentLength || 0)
   if (contentLength > MAX_BODY_BYTES) return sendError(res, 413, 'REQUEST_TOO_LARGE', 'Request body exceeds the allowed size.')
+  if (getBodySizeBytes(req.body) > MAX_BODY_BYTES) {
+    return sendError(res, 413, 'REQUEST_TOO_LARGE', 'Request body exceeds the allowed size.')
+  }
 
   const validation = validateExecuteRequest(req.body)
   if (validation.code) {

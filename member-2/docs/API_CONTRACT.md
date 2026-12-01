@@ -18,7 +18,7 @@ Request:
 }
 ```
 
-`language` must be one of `c`, `cpp`, or `java`. `sourceCode` must be a non-empty string. `input` is optional and defaults to the empty string. Source code is limited to 100 KiB and stdin to 64 KiB.
+`language` must be one of `c`, `cpp`, or `java`. `sourceCode` must be a non-empty string. `input` is optional and defaults to the empty string. Source code is limited to 100 KiB and stdin to 64 KiB; the complete JSON body is limited to 180 KiB. The endpoint accepts only `Content-Type: application/json` and validates a supplied `Content-Length` header.
 
 Success creates a Judge0 submission and returns HTTP 202 with its token. It does not mean the program has finished or executed successfully:
 
@@ -87,7 +87,7 @@ Errors use this shape:
 }
 ```
 
-Expected codes include `INVALID_REQUEST`, `INVALID_LANGUAGE`, `SOURCE_REQUIRED`, `SOURCE_TOO_LARGE`, `INPUT_TOO_LARGE`, `INVALID_TOKEN`, `JUDGE0_NOT_CONFIGURED`, and `JUDGE0_UNAVAILABLE`. Validation errors use appropriate 4xx status codes, an unknown token is 404 when the provider confirms it, missing server configuration is 503, and provider/network failures are 502 or 504. The execution request must use `Content-Type: application/json`.
+Expected codes include `INVALID_REQUEST`, `INVALID_CONTENT_TYPE`, `INVALID_CONTENT_LENGTH`, `INVALID_LANGUAGE`, `SOURCE_REQUIRED`, `SOURCE_TOO_LARGE`, `INPUT_TOO_LARGE`, `REQUEST_TOO_LARGE`, `INVALID_TOKEN`, `JUDGE0_NOT_CONFIGURED`, `JUDGE0_AUTH_FAILED`, `JUDGE0_RATE_LIMITED`, and `JUDGE0_UNAVAILABLE`. Validation errors use appropriate 4xx status codes, an unknown token is 404 when the provider confirms it, missing server configuration is 503, and provider/network failures are 502 or 504. The execution request must use `Content-Type: application/json`.
 
 ## Frontend integration
 
