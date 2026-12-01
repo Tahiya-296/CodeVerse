@@ -66,7 +66,7 @@ h1 span { color: #ae94ff; }
 .theme-toggle:focus-visible, .run-button:focus-visible, .workspace-panel textarea:focus-visible, .editor-language select:focus-visible { outline: 3px solid #9b7aff; outline-offset: 3px; }
 .execution-status { min-height: 22px; display: flex; align-items: center; gap: 9px; }
 .execution-status--success { color: #70d9a2 !important; }
-.execution-status--compile-error, .execution-status--runtime-error, .execution-status--error { color: #ff9ba5 !important; }
+.execution-status--compile-error, .execution-status--runtime-error, .execution-status--error, .execution-status--timeout { color: #ff9ba5 !important; }
 .loading-spinner { width: 15px; height: 15px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: execution-spin .75s linear infinite; }
 @keyframes execution-spin { to { transform: rotate(360deg); } }
 .panel-hint { color: var(--muted); font: 11px var(--mono); font-weight: 400; }
@@ -111,7 +111,8 @@ h1 span { color: #ae94ff; }
 :root[data-theme='light'] .execution-status--success { color: #146c47 !important; }
 :root[data-theme='light'] .execution-status--compile-error,
 :root[data-theme='light'] .execution-status--runtime-error,
-:root[data-theme='light'] .execution-status--error { color: #a52d40 !important; }
+:root[data-theme='light'] .execution-status--error,
+:root[data-theme='light'] .execution-status--timeout { color: #a52d40 !important; }
 :root[data-theme='light'] .error-result + .error-result { border-color: rgba(39,36,58,.12); }
 :root[data-theme='light'] .error-result h3 { color: #a53b4b; }
 :root[data-theme='light'] .error-result pre { color: #8e2638; }
