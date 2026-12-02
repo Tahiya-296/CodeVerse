@@ -1,6 +1,6 @@
 # CodeVerse API contract
 
-This contract is designed around the current frontend in `src/components/CompilerWorkspace.jsx`. The existing language selector emits `c`, `cpp`, or `java`; the editor draft maps to `sourceCode`; standard input state maps to `input`. The current Run handler is still a placeholder; connecting it to these routes is a later integration task.
+This contract is used by the current frontend in `src/components/CompilerWorkspace.jsx`. The language selector emits `c`, `cpp`, or `java`; the editor draft maps to `sourceCode`; standard input state maps to `input`. Run submits to the execution route and polls the result route using the returned token.
 
 ## Create a submission
 
@@ -93,4 +93,4 @@ Expected codes include `INVALID_REQUEST`, `INVALID_CONTENT_TYPE`, `INVALID_CONTE
 
 ## Frontend integration
 
-When frontend integration is implemented, the workspace should POST `{ language, sourceCode: drafts[language], input }`, poll the returned token using the result endpoint, and update its existing output/error panels. Polling should stop when `processing` is false or after a bounded timeout; result retrieval must not submit the program again.
+The workspace POSTs `{ language, sourceCode: drafts[language], input }`, polls the returned token once per second for up to 30 attempts, and displays stdout and error fields in its existing panels. Result polling does not submit the program again. Vite alone does not serve Vercel API routes; use `npx vercel dev` for local full-stack testing.

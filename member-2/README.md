@@ -11,7 +11,7 @@ Member 2 backend work for the existing React and Vite application. The backend w
 - `member-2/tests/` contains backend tests that can mock Judge0.
 - `member-2/docs/API_CONTRACT.md` defines the frontend-facing contract.
 
-The current frontend uses `c`, `cpp`, and `java` language identifiers, but its Run button is still a placeholder. The Judge0 service is reusable by the serverless API layer; frontend hookup is a later integration task. The service accepts the current field concepts: language, source code, and standard input.
+The current frontend uses `c`, `cpp`, and `java` language identifiers. Its Run workflow posts the selected language, source code, and standard input to `POST /api/execute`, then polls `GET /api/submissions/:token` and displays stdout and compiler/runtime errors in the existing result areas.
 
 ## Environment
 
@@ -34,7 +34,7 @@ Vite alone does not serve Vercel `/api` functions. Install/use the Vercel CLI an
 
 `member-2/services/judge0Service.js` provides asynchronous submission creation and result retrieval. It passes stdin, applies CPU, wall-time, and memory limits, validates provider responses, and maps network, timeout, authentication, rate-limit, and provider errors to safe service errors. Run `npm test` for dependency-free tests with mocked responses; these do not prove live provider connectivity. Live checks require valid server-side provider configuration.
 
-Read [the API contract](docs/API_CONTRACT.md) for the frontend-facing request, result, and error shapes. The API route and frontend integration lifecycle are documented for later implementation work.
+Read [the API contract](docs/API_CONTRACT.md) for the frontend-facing request, result, and error shapes. Polling runs once per second for up to 30 seconds; a still-processing submission is reported as taking longer than expected.
 
 ## Deployment
 

@@ -374,3 +374,109 @@ test('result endpoint returns a safe not-found response when Judge0 rejects the 
     error: { code: 'INVALID_TOKEN', message: 'Submission was not found.' },
   })
 })
+
+const validPrograms = {
+  c: '#include <stdio.h>\nint main(void) { int value; if (scanf("%d", &value) != 1) return 0; printf("%d\\n", value); return 0; }',
+  cpp: '#include <iostream>\nint main() { int value; std::cin >> value; std::cout << value << "\\n"; }',
+  java: 'import java.util.Scanner; public class Main { public static void main(String[] args) { Scanner scanner = new Scanner(System.in); System.out.println(scanner.nextLine()); } }',
+}
+
+const invalidPrograms = {
+  c: 'int main(void) { return missing_symbol; }',
+  cpp: 'int main() { missing_symbol; }',
+  java: 'public class Main { public static void main(String[] args) { int value = ; } }',
+}
+
+test('mocked end-to-end lifecycle submits C, C++, and Java with stdin and returns output', async () => {
+  const cases = [
+    ['c', 'JUDGE0_LANGUAGE_C', '11'],
+    ['cpp', 'JUDGE0_LANGUAGE_CPP', '22'],
+    ['java', 'JUDGE0_LANGUAGE_JAVA', '33'],
+  ]
+
+  for (const [language, languageKey, languageId] of cases) {
+    process.env.JUDGE0_API_URL = 'https://judge.example/api'
+    process.env[languageKey] = languageId
+    let submittedBody
+    globalThis.fetch = async (url, options) => {
+      if (options.method === 'POST') {
+        submittedBody = JSON.parse(options.body)
+        return response(201, { token: `${language}-lifecycle-token` })
+      }
+      assert.equal(url, `https://judge.example/api/submissions/${language}-lifecycle-token?base64_encoded=false`)
+      return response(200, {
+        token: `${language}-lifecycle-token`, status: { id: 3, description: 'Accepted' },
+        stdout: `${language} received: 42\n`, time: '0.01', memory: 1024,
+      })
+    }
+
+    const executeResponse = mockResponse()
+    await executeHandler({
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: { language, sourceCode: validPrograms[language], input: '42\n' },
+    }, executeResponse)
+    assert.equal(executeResponse.statusCode, 202)
+    assert.equal(executeResponse.payload.token, `${language}-lifecycle-token`)
+    assert.equal(submittedBody.language_id, Number(languageId))
+    assert.equal(submittedBody.stdin, '42\n')
+
+    const resultResponse = mockResponse()
+    await submissionHandler({ method: 'GET', query: { token: executeResponse.payload.token } }, resultResponse)
+    assert.equal(resultResponse.statusCode, 200)
+    assert.equal(resultResponse.payload.processing, false)
+    assert.equal(resultResponse.payload.status, 'Accepted')
+    assert.equal(resultResponse.payload.stdout, `${language} received: 42\n`)
+  }
+})
+
+test('mocked lifecycle preserves compilation failures for each supported language', async () => {
+  const cases = [
+    ['c', 'JUDGE0_LANGUAGE_C', '11'],
+    ['cpp', 'JUDGE0_LANGUAGE_CPP', '22'],
+    ['java', 'JUDGE0_LANGUAGE_JAVA', '33'],
+  ]
+
+  for (const [language, languageKey, languageId] of cases) {
+    process.env.JUDGE0_API_URL = 'https://judge.example/api'
+    process.env[languageKey] = languageId
+    globalThis.fetch = async (_url, options) => options.method === 'POST'
+      ? response(201, { token: `${language}-compile-token` })
+      : response(200, {
+        token: `${language}-compile-token`, status: { id: 6, description: 'Compilation Error' },
+        compile_output: `${language}: mocked compiler diagnostic`,
+      })
+
+    const executeResponse = mockResponse()
+    await executeHandler({
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: { language, sourceCode: invalidPrograms[language], input: '' },
+    }, executeResponse)
+    assert.equal(executeResponse.statusCode, 202)
+
+    const resultResponse = mockResponse()
+    await submissionHandler({ method: 'GET', query: { token: executeResponse.payload.token } }, resultResponse)
+    assert.equal(resultResponse.payload.success, true)
+    assert.equal(resultResponse.payload.processing, false)
+    assert.equal(resultResponse.payload.status, 'Compilation Error')
+    assert.equal(resultResponse.payload.compileOutput, `${language}: mocked compiler diagnostic`)
+  }
+})
+
+test('execution endpoint reports safe Judge0 connection failures', async () => {
+  process.env.JUDGE0_API_URL = 'https://judge.example/api'
+  process.env.JUDGE0_LANGUAGE_C = '11'
+  globalThis.fetch = async () => { throw new TypeError('private network details') }
+
+  const res = mockResponse()
+  await executeHandler({
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: { language: 'c', sourceCode: 'int main(void) { return 0; }', input: '' },
+  }, res)
+
+  assert.equal(res.statusCode, 502)
+  assert.deepEqual(res.payload, {
+    success: false, status: 'Error',
+    error: { code: 'JUDGE0_UNAVAILABLE', message: 'Could not connect to Judge0.' },
+  })
+  assert.equal(JSON.stringify(res.payload).includes('private network details'), false)
+})
