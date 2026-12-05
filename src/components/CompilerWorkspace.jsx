@@ -1,6 +1,12 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { CodeEditor } from './CodeEditor'
+import { ErrorDisplay } from './ErrorDisplay'
+import { ExecutionStatus } from './ExecutionStatus'
+import { OutputConsole } from './OutputConsole'
+import { StdinPanel } from './StdinPanel'
 
+const POLL_INTERVAL_MS = 1000
+const EXECUTION_TIMEOUT_MS = 60_000
 const starterCode = {
   c: `#include <stdio.h>
 
@@ -24,109 +30,183 @@ int main() {
 `,
 }
 
-const POLL_INTERVAL_MS = 1000
-const MAX_POLL_ATTEMPTS = 30
-const emptyExecution = {
-  status: 'idle',
-  statusMessage: 'Execution service not connected.',
-  output: '',
-  compilationError: '',
-  runtimeError: '',
-}
-
-function wait(milliseconds) {
-  return new Promise((resolve) => setTimeout(resolve, milliseconds))
-}
-
-async function readJson(response) {
-  try {
-    return await response.json()
-  } catch {
-    throw new Error('The execution service returned an invalid response.')
+function emptyExecution(status = 'idle') {
+  return {
+    status,
+    output: '',
+    programDiagnostics: '',
+    compilationError: '',
+    runtimeError: '',
+    executionError: '',
+    requestError: '',
+    statusDetail: '',
   }
 }
 
-export function CompilerWorkspace() {
+function waitForPoll(signal) {
+  return new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve()
+      return
+    }
+
+    const timer = setTimeout(finish, POLL_INTERVAL_MS)
+    signal.addEventListener('abort', finish)
+
+    function finish() {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', finish)
+      resolve()
+    }
+  })
+}
+
+async function readApiResponse(response) {
+  let payload
+  try {
+    payload = await response.json()
+  } catch {
+    throw new Error(`The execution service returned an invalid response (HTTP ${response.status}).`)
+  }
+
+  if (!response.ok || payload?.success !== true) {
+    const code = payload?.error?.code
+    const message = payload?.error?.message || `The execution request failed (HTTP ${response.status}).`
+    throw new Error(code ? `${code}: ${message}` : message)
+  }
+
+  return payload
+}
+
+function joinDiagnostics(...values) {
+  return values.filter((value) => typeof value === 'string' && value.length > 0).join('\n')
+}
+
+function normalizeResult(result) {
+  const providerStatus = typeof result.status === 'string' ? result.status : 'Unknown status'
+  const status = providerStatus.trim().toLowerCase()
+  const diagnostics = joinDiagnostics(result.stderr, result.message)
+  const execution = {
+    ...emptyExecution(),
+    output: typeof result.stdout === 'string' ? result.stdout : '',
+    compilationError: joinDiagnostics(result.compileOutput),
+    statusDetail: providerStatus,
+  }
+
+  if (status === 'accepted') {
+    return { ...execution, status: 'success', programDiagnostics: diagnostics }
+  }
+
+  if (status === 'compilation error') {
+    return {
+      ...execution,
+      status: 'compile-error',
+      compilationError: joinDiagnostics(execution.compilationError, diagnostics),
+    }
+  }
+
+  if (status.startsWith('runtime error')) {
+    return { ...execution, status: 'runtime-error', runtimeError: diagnostics }
+  }
+
+  if (status === 'time limit exceeded') {
+    return { ...execution, status: 'time-limit', executionError: diagnostics }
+  }
+
+  return { ...execution, status: 'error', executionError: diagnostics }
+}
+
+export function CompilerWorkspace({ theme = 'dark' }) {
   const [language, setLanguage] = useState('cpp')
   const [drafts, setDrafts] = useState(starterCode)
   const [input, setInput] = useState('')
-  const [execution, setExecution] = useState(emptyExecution)
+  const [execution, setExecution] = useState(() => emptyExecution())
+  const requestInFlight = useRef(null)
+
+  useEffect(() => {
+    return () => {
+      const controller = requestInFlight.current
+      requestInFlight.current = null
+      controller?.abort()
+    }
+  }, [])
 
   const updateDraft = useCallback((value) => {
     setDrafts((previous) => ({ ...previous, [language]: value ?? '' }))
   }, [language])
 
   async function handleRun() {
-    setExecution({ ...emptyExecution, status: 'running', statusMessage: 'Submitting code…' })
+    if (requestInFlight.current) return
+
+    const controller = new AbortController()
+    const { signal } = controller
+    requestInFlight.current = controller
+    const deadlineTimer = setTimeout(() => controller.abort(), EXECUTION_TIMEOUT_MS)
+    setExecution(emptyExecution('running'))
 
     try {
       const submissionResponse = await fetch('/api/execute', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ language, sourceCode: drafts[language], input }),
+        signal,
       })
-      const submission = await readJson(submissionResponse)
-      if (!submissionResponse.ok || !submission.success || !submission.token) {
-        throw new Error(submission.error?.message || 'Could not submit code for execution.')
+      const submission = await readApiResponse(submissionResponse)
+      signal.throwIfAborted()
+      if (typeof submission.token !== 'string' || submission.token.length === 0) {
+        throw new Error('The execution service did not return a submission token.')
       }
 
-      let result
-      for (let attempt = 0; attempt < MAX_POLL_ATTEMPTS; attempt += 1) {
-        await wait(POLL_INTERVAL_MS)
-        const resultResponse = await fetch(`/api/submissions/${encodeURIComponent(submission.token)}`)
-        result = await readJson(resultResponse)
-        if (!resultResponse.ok || !result.success) {
-          throw new Error(result.error?.message || 'Could not retrieve the execution result.')
+      while (true) {
+        await waitForPoll(signal)
+        signal.throwIfAborted()
+
+        const resultResponse = await fetch(`/api/submissions/${encodeURIComponent(submission.token)}`, {
+          signal,
+        })
+        const result = await readApiResponse(resultResponse)
+        signal.throwIfAborted()
+        if (typeof result.processing !== 'boolean') {
+          throw new Error('The execution service returned an invalid processing status.')
         }
-        if (!result.processing) break
+        if (result.processing) continue
+
+        setExecution(normalizeResult(result))
+        return
       }
-
-      if (!result || result.processing) {
-        throw new Error('Execution is taking longer than expected. Please try again.')
-      }
-
-      const compilationError = result.compileOutput || ''
-      const runtimeError = [result.stderr, result.message].filter(Boolean).join('\n')
-      const statusName = (result.status || '').toLowerCase()
-      let status = 'error'
-      let statusMessage = result.status || 'Execution finished with an unknown status.'
-
-      if (statusName === 'accepted') {
-        status = 'success'
-        statusMessage = 'Execution completed.'
-      } else if (statusName.includes('compilation error') || compilationError) {
-        status = 'compile-error'
-        statusMessage = 'Compilation failed.'
-      } else if (statusName.includes('runtime error') || statusName.includes('time limit') || runtimeError) {
-        status = 'runtime-error'
-        statusMessage = result.status || 'Program stopped with a runtime error.'
-      }
-
-      setExecution({
-        status,
-        statusMessage,
-        output: result.stdout || '',
-        compilationError,
-        runtimeError,
-      })
     } catch (error) {
-      setExecution({
-        ...emptyExecution,
-        status: 'error',
-        statusMessage: error instanceof Error ? error.message : 'Execution could not be completed.',
-      })
+      if (requestInFlight.current !== controller) return
+
+      if (signal.aborted) {
+        setExecution({
+          ...emptyExecution('timeout'),
+          requestError: 'Waiting for the submission or its result exceeded the 60-second browser deadline.',
+        })
+      } else {
+        const message = error instanceof TypeError
+          ? 'Could not reach the execution service. Check the server connection and try again.'
+          : error instanceof Error ? error.message : 'The execution request failed.'
+        setExecution({ ...emptyExecution('request-error'), requestError: message })
+      }
+    } finally {
+      clearTimeout(deadlineTimer)
+      if (requestInFlight.current === controller) requestInFlight.current = null
     }
   }
 
   return (
     <section className="workspace" aria-label="Compiler workspace">
       <div className="workspace-toolbar">
-        <button className="run-button" type="button" onClick={handleRun} aria-describedby="execution-status" disabled={execution.status === 'running'}>
+        <button
+          className="run-button"
+          type="button"
+          onClick={handleRun}
+          disabled={execution.status === 'running'}
+          aria-describedby="execution-status"
+        >
           {execution.status === 'running' ? 'Running…' : 'Run'}
         </button>
-        <p id="execution-status" role="status">
-          {execution.statusMessage}
-        </p>
+        <ExecutionStatus status={execution.status} detail={execution.statusDetail} />
       </div>
 
       <div className="workspace-grid">
@@ -135,31 +215,18 @@ export function CompilerWorkspace() {
           sourceCode={drafts[language]}
           onLanguageChange={setLanguage}
           onSourceCodeChange={updateDraft}
+          theme={theme}
         />
 
         <div className="workspace-panels">
-          <div className="workspace-panel">
-            <label className="workspace-panel-title" htmlFor="standard-input">Standard Input</label>
-            <textarea
-              id="standard-input"
-              value={input}
-              onChange={(event) => setInput(event.target.value)}
-              rows={3}
-              spellCheck={false}
-            />
-          </div>
-
-          <section className="workspace-panel" aria-labelledby="output-title">
-            <h2 className="workspace-panel-title" id="output-title">Output</h2>
-            {execution.output ? <pre>{execution.output}</pre> : <p>No output yet.</p>}
-          </section>
-
-          <section className="workspace-panel" aria-labelledby="error-title">
-            <h2 className="workspace-panel-title" id="error-title">Error</h2>
-            {execution.compilationError || execution.runtimeError
-              ? <pre>{[execution.compilationError, execution.runtimeError].filter(Boolean).join('\n')}</pre>
-              : <p>No error results yet.</p>}
-          </section>
+          <StdinPanel value={input} onChange={setInput} />
+          <OutputConsole output={execution.output} programDiagnostics={execution.programDiagnostics} />
+          <ErrorDisplay
+            compilationError={execution.compilationError}
+            runtimeError={execution.runtimeError}
+            executionError={execution.executionError}
+            requestError={execution.requestError}
+          />
         </div>
       </div>
     </section>

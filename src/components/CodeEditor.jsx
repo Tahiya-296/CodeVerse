@@ -19,7 +19,7 @@ const languages = {
 const languageIds = Object.keys(languages)
 
 const defineTheme = (monaco) => {
-  monaco.editor.defineTheme('codeverse', {
+  monaco.editor.defineTheme('codeverse-dark', {
     base: 'vs-dark',
     inherit: true,
     rules: [
@@ -35,6 +35,22 @@ const defineTheme = (monaco) => {
       'editorLineNumber.foreground': '#9c9eae',
     },
   })
+  monaco.editor.defineTheme('codeverse-light', {
+    base: 'vs',
+    inherit: true,
+    rules: [
+      { token: 'keyword', foreground: '7048C8' },
+      { token: 'string', foreground: '8C5B00' },
+      { token: 'comment', foreground: '626879' },
+    ],
+    colors: {
+      'editor.background': '#fbfaff',
+      'editor.foreground': '#252238',
+      'editor.lineHighlightBackground': '#f0edfa',
+      'editor.selectionBackground': '#d8cff5',
+      'editorLineNumber.foreground': '#626879',
+    },
+  })
 }
 
 const editorOptions = {
@@ -48,7 +64,13 @@ const editorOptions = {
   wordWrap: 'on',
 }
 
-export function CodeEditor({ language, sourceCode, onLanguageChange, onSourceCodeChange }) {
+export function CodeEditor({
+  language,
+  sourceCode,
+  onLanguageChange,
+  onSourceCodeChange,
+  theme = 'dark',
+}) {
   const [cursor, setCursor] = useState({ lineNumber: 1, column: 1 })
   const { filename } = languages[language]
 
@@ -83,13 +105,12 @@ export function CodeEditor({ language, sourceCode, onLanguageChange, onSourceCod
           onChange={onSourceCodeChange}
           beforeMount={defineTheme}
           onMount={trackCursor}
-          theme="codeverse"
+          theme={theme === 'light' ? 'codeverse-light' : 'codeverse-dark'}
           loading={<span role="status">Loading editor…</span>}
           options={editorOptions}
         />
       </div>
       <div className="editor-footer">
-        <span>Editor only</span>
         <span>Ln {cursor.lineNumber}, Col {cursor.column}</span>
       </div>
     </section>
