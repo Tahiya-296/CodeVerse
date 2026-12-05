@@ -71,7 +71,8 @@ function normalizeResult(result) {
     return {
       ...emptyExecution('compile-error'),
       output,
-      compilationError: [result.compileOutput, result.message].filter(Boolean).join('\n'),
+      compilationError: [result.compileOutput, result.message].filter(Boolean).join('\n')
+        || 'The compiler reported an error but returned no diagnostic details.',
       statusDetail: providerStatus,
     }
   }
@@ -80,7 +81,8 @@ function normalizeResult(result) {
     return {
       ...emptyExecution('runtime-error'),
       output,
-      runtimeError: [result.stderr, result.message].filter(Boolean).join('\n'),
+      runtimeError: [result.stderr, result.message].filter(Boolean).join('\n')
+        || 'The program failed at runtime but returned no diagnostic details.',
       statusDetail: providerStatus,
     }
   }
