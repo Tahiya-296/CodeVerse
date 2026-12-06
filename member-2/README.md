@@ -1,41 +1,43 @@
-# CodeVerse backend
+# Member 2 — AST, Symbol Table, and Semantic Analysis
 
-Member 2 backend work for the existing React and Vite application. The backend will use Vercel serverless functions and Judge0; submitted source code will never run inside the CodeVerse Node.js process.
+The updated CodeVerse direction is an independent beginner-level compiler for C, C++, and Java. Judge0 and other external execution services are outside the new target architecture. The compiler pipeline is intended to use the parser's AST, perform semantic validation, generate TAC, and run it in the project's own interpreter.
 
-## Architecture
+## Responsibility
 
-- `api/execute.js` accepts the workspace's current `language`, `sourceCode`, and `input` fields and creates a Judge0 submission.
-- `api/submissions/[token].js` retrieves one submission result so clients can poll while Judge0 processes it.
-- `member-2/services/` contains Judge0 HTTP integration.
-- `member-2/utils/` contains language mapping and request validation.
-- `member-2/tests/` contains backend tests that can mock Judge0.
-- `member-2/docs/API_CONTRACT.md` defines the frontend-facing contract.
+Member 2 owns these compiler modules:
 
-The current frontend uses `c`, `cpp`, and `java` language identifiers. Its Run workflow posts the selected language, source code, and standard input to `POST /api/execute`, then polls `GET /api/submissions/:token` and displays stdout and compiler/runtime errors in the existing result areas.
+- AST support, including a readable tree representation.
+- A scoped Symbol Table for declarations, lookup, and data types.
+- Semantic analysis for undeclared names, redeclarations, type mismatches, invalid assignments, and scope errors.
+- Semantic diagnostics with source locations.
+- Unit and integration checks for AST and semantic behavior.
 
-## Environment
+Member 1 owns lexical and syntax analysis and the parser-to-AST construction interface. Member 3 owns TAC generation and the TAC interpreter. The public AST shape, supported declared types, scope rules, and diagnostic contract must be agreed across the team before implementation depends on them.
 
-Configure these server-side Vercel environment variables for the selected Judge0 provider:
+## Current repository state
 
-- `JUDGE0_API_URL`: base URL for the Judge0 API, including any required `/api` path.
-- `JUDGE0_API_KEY`: provider API key, if required.
-- `JUDGE0_API_HOST`: provider host header, if required.
-- `JUDGE0_LANGUAGE_C`, `JUDGE0_LANGUAGE_CPP`, `JUDGE0_LANGUAGE_JAVA`: IDs from the configured instance's language listing.
+The branch `integration/combined-compiler` contains Member 1's Flex/Bison front end under `compiler/`, including `compiler/codeverse.h` and parser AST tests. That header currently describes itself as a provisional AST v1 contract and asks both members to confirm it. The current parser subset declares `int` variables and supports `if`/`else`, `while`, integer arithmetic, comparisons, and language-specific print/input forms. It does not yet parse `for` loops, logical operators, or other declared variable types.
 
-The service sends `JUDGE0_API_KEY` as `X-RapidAPI-Key` and `JUDGE0_API_HOST` as `X-RapidAPI-Host` when set. Only set credentials required by your provider. Never add secrets to Vite variables or client code. Confirm each language ID against the configured instance's `/languages` listing before use. No Judge0 URL or credentials are configured in this repository, so no IDs are assumed and live connectivity has not been claimed.
+The proposed Member 2 interface and questions for team agreement are in [the interface proposal](../compiler/MEMBER_2_INTERFACE_PROPOSAL.md). No AST, Symbol Table, or semantic implementation is claimed complete until the team approves the shared contract and the modules are implemented and verified.
 
-Copy `.env.example` to `.env.local` for local server-side configuration. Local `.env*` files are ignored by Git. Do not commit them.
+## Legacy Judge0 work
 
-## Local development
+The repository history contains the previous Judge0/Vercel implementation. It belongs to the superseded project direction and must not be used as the new compiler execution path. The current combined branch still contains legacy API routes and a Run handler that calls them; coordinate their replacement with the frontend owners before removing those files so the shared workspace is not left in a broken intermediate state.
 
-Vite alone does not serve Vercel `/api` functions. Install/use the Vercel CLI and run `npx vercel dev` from the repository root to exercise the Vercel functions with the Vite frontend. `npm run dev` remains the frontend-only workflow. Provide server-side settings through Vercel environment variables or a local `.env.local` file (never a `VITE_` variable).
+## Build and tests
 
-## API and testing
+The parser's documented checks require Node.js, Flex, Bison, a C11 compiler, and an archiver. From the repository root, its current parser test command is:
 
-`member-2/services/judge0Service.js` provides asynchronous submission creation and result retrieval. It passes stdin, applies CPU, wall-time, and memory limits, validates provider responses, and maps network, timeout, authentication, rate-limit, and provider errors to safe service errors. Run `npm test` for dependency-free tests with mocked responses; these do not prove live provider connectivity. Live checks require valid server-side provider configuration.
+```sh
+node compiler/build.mjs --test
+```
 
-Read [the API contract](docs/API_CONTRACT.md) for the frontend-facing request, result, and error shapes. Polling runs once per second for up to 30 seconds; a still-processing submission is reported as taking longer than expected.
+Member 2-specific compiler tests will be added after the team agrees on the module interfaces and semantic rules. Parser checks do not verify semantic analysis or TAC execution.
 
-## Deployment
+## Integration requirements
 
-Deploy the repository through Vercel with the root directory set to this project. Add the required Judge0 variables in Vercel's server-side Environment Variables settings for each target environment. Vercel discovers functions under the root `api/` directory; the frontend and Vite build remain in their current locations.
+- Keep parser AST nodes read-only; store inferred types and symbol metadata in Member 2-owned structures unless the team approves AST annotations.
+- Return semantic diagnostics separately from lexical and syntax diagnostics.
+- Do not change `compiler/codeverse.h` or other members' parser/frontend files without coordination.
+- Do not invoke Judge0 or execute source code directly in the Node.js/Vercel service.
+- Coordinate the frontend-to-compiler boundary and the shared test programs with Members 1 and 3.
