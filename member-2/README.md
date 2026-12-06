@@ -1,41 +1,54 @@
-# CodeVerse backend
+# Member 2 — Symbol Table and Semantic Analysis
 
-Member 2 backend work for the existing React and Vite application. The backend will use Vercel serverless functions and Judge0; submitted source code will never run inside the CodeVerse Node.js process.
+Member 2 implements the Symbol Table, scope-aware identifier lookup, semantic type checking, diagnostics, and annotations for the CodeVerse AST V2 compiler. The AST stays read-only. TAC generation and interpretation belong to Member 3.
 
-## Architecture
+## Public API
 
-- `api/execute.js` accepts the workspace's current `language`, `sourceCode`, and `input` fields and creates a Judge0 submission.
-- `api/submissions/[token].js` retrieves one submission result so clients can poll while Judge0 processes it.
-- `member-2/services/` contains Judge0 HTTP integration.
-- `member-2/utils/` contains language mapping and request validation.
-- `member-2/tests/` contains backend tests that can mock Judge0.
-- `member-2/docs/API_CONTRACT.md` defines the frontend-facing contract.
+Include `compiler/semantic.h` and `compiler/symbol_table.h`.
 
-The current frontend uses `c`, `cpp`, and `java` language identifiers. Its Run workflow posts the selected language, source code, and standard input to `POST /api/execute`, then polls `GET /api/submissions/:token` and displays stdout and compiler/runtime errors in the existing result areas.
+- `semantic_analyze(const CvAst *root)` checks an AST V2 program and returns a `SemanticResult`, or `NULL` for an invalid root or allocation failure.
+- `semantic_result_dispose(SemanticResult *result)` frees the result's owned memory.
+- `semantic_get_annotation(result, node)` finds an expression's inferred type and resolved symbol ID.
+- `semantic_get_symbol(result, symbol_id)` finds the result-owned symbol by unique ID.
 
-## Environment
+The SymbolTable begins with global scope ID 0. Nested blocks and for loops get distinct scope IDs. Lookup searches the current scope, then each registered parent. A nested declaration may shadow a parent declaration; declaring the same name twice in one scope is an error.
 
-Configure these server-side Vercel environment variables for the selected Judge0 provider:
+## Type rules
 
-- `JUDGE0_API_URL`: base URL for the Judge0 API, including any required `/api` path.
-- `JUDGE0_API_KEY`: provider API key, if required.
-- `JUDGE0_API_HOST`: provider host header, if required.
-- `JUDGE0_LANGUAGE_C`, `JUDGE0_LANGUAGE_CPP`, `JUDGE0_LANGUAGE_JAVA`: IDs from the configured instance's language listing.
+The analyzer uses `TYPE_INT`, `TYPE_FLOAT`, and `TYPE_BOOL`, plus `TYPE_ERROR` to limit cascading errors. Arithmetic requires matching numeric types; remainder requires integers. Ordered comparisons require matching numeric types. Equality allows matching int, float, or bool operands. Logical operators and conditions require bool. Initializer and assignment types must match exactly. Output accepts any valid expression type. No implicit conversions are performed.
 
-The service sends `JUDGE0_API_KEY` as `X-RapidAPI-Key` and `JUDGE0_API_HOST` as `X-RapidAPI-Host` when set. Only set credentials required by your provider. Never add secrets to Vite variables or client code. Confirm each language ID against the configured instance's `/languages` listing before use. No Judge0 URL or credentials are configured in this repository, so no IDs are assumed and live connectivity has not been claimed.
+## Diagnostics
 
-Copy `.env.example` to `.env.local` for local server-side configuration. Local `.env*` files are ignored by Git. Do not commit them.
+| Code | Meaning |
+|---|---|
+| SEM001 | Identifier is not declared |
+| SEM002 | Name is declared more than once in the same scope |
+| SEM003 | Initializer type does not match declaration |
+| SEM004 | Assignment value type does not match target |
+| SEM005 | Invalid arithmetic operation |
+| SEM006 | Invalid relational or equality operation |
+| SEM007 | Invalid logical operation |
+| SEM008 | Condition is not bool |
+| SEM009 | Identifier is outside its visible scope or the AST scope form is invalid |
 
-## Local development
+Diagnostics use the first line and column of the relevant AST span. AST V2 has no separate span for declaration names or assignment targets, so those diagnostics use the containing node span and do not claim token-level precision.
 
-Vite alone does not serve Vercel `/api` functions. Install/use the Vercel CLI and run `npx vercel dev` from the repository root to exercise the Vercel functions with the Vite frontend. `npm run dev` remains the frontend-only workflow. Provide server-side settings through Vercel environment variables or a local `.env.local` file (never a `VITE_` variable).
+## Memory ownership
 
-## API and testing
+The caller owns the AST through `CvParseResult`. `SemanticResult` owns its symbol and scope arrays, copied symbol names, annotations array, and copied diagnostic strings. Annotation entries borrow their AST node pointers. Keep the parse result alive while annotations or later AST passes are using those pointers, then dispose the semantic result before disposing the parse result. The SymbolTable owns its arrays and symbol-name copies; call `symbol_table_dispose` after use.
 
-`member-2/services/judge0Service.js` provides asynchronous submission creation and result retrieval. It passes stdin, applies CPU, wall-time, and memory limits, validates provider responses, and maps network, timeout, authentication, rate-limit, and provider errors to safe service errors. Run `npm test` for dependency-free tests with mocked responses; these do not prove live provider connectivity. Live checks require valid server-side provider configuration.
+## Tests
 
-Read [the API contract](docs/API_CONTRACT.md) for the frontend-facing request, result, and error shapes. Polling runs once per second for up to 30 seconds; a still-processing submission is reported as taking longer than expected.
+Focused semantic tests construct fixtures from the actual public `CvAst` V2 structs and use the real SymbolTable. They test semantic traversal and do not test source parsing.
 
-## Deployment
+From the repository root, compile and run them with a C11 compiler:
 
-Deploy the repository through Vercel with the root directory set to this project. Add the required Judge0 variables in Vercel's server-side Environment Variables settings for each target environment. Vercel discovers functions under the root `api/` directory; the frontend and Vite build remain in their current locations.
+```powershell
+New-Item -ItemType Directory -Force compiler\build | Out-Null
+gcc -std=c11 -Wall -Wextra -Werror -pedantic -Icompiler `
+  compiler\symbol_table.c compiler\semantic.c compiler\tests\semantic.c `
+  -o compiler\build\semantic-test.exe
+.\compiler\build\semantic-test.exe
+```
+
+The parser's complete AST V2 suite is separate and runs with `node compiler/build.mjs --test`. It requires Bison 2.7 or later, Flex, a C11 compiler, and an archiver. Parser tests need a compatible Bison version.
