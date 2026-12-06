@@ -22,12 +22,15 @@ NEWLINE    (\r\n|\r|\n)
 STRING     \"([^"\\\r\n\x00]|\\[^\r\n\x00])*\"
 CHARACTER  \'([^'\\\r\n\x00]|\\[^\r\n\x00])*\'
 IDENT      [a-zA-Z_][a-zA-Z_0-9]*
-COMMON_KW  break|case|char|const|continue|default|do|double|enum|float|for|goto|long|short|switch|volatile
+EXPONENT   [eE][+-]?[0-9]+
+DECIMAL_POINT ([0-9]+\.[0-9]*|\.[0-9]+)
+FLOATING   ({DECIMAL_POINT}{EXPONENT}?|[0-9]+{EXPONENT})[fF]?
+COMMON_KW  break|case|char|const|continue|default|do|double|enum|goto|long|short|switch|volatile
 C_CPP_KW   auto|extern|inline|register|signed|sizeof|struct|typedef|union|unsigned
 C_KW       _Alignas|_Alignof|_Atomic|_Bool|_Complex|_Generic|_Imaginary|_Noreturn|_Static_assert|_Thread_local|restrict
-CPP_JAVA_KW catch|false|private|protected|this|throw|true|try
-CPP_KW     alignas|alignof|and|and_eq|asm|bitand|bitor|bool|char8_t|char16_t|char32_t|compl|concept|const_cast|consteval|constexpr|constinit|co_await|co_return|co_yield|decltype|delete|dynamic_cast|explicit|export|friend|mutable|namespace|noexcept|not|not_eq|nullptr|operator|or|or_eq|reinterpret_cast|requires|static_assert|static_cast|template|thread_local|typeid|typename|using|virtual|wchar_t|xor|xor_eq
-JAVA_KW    _|abstract|assert|boolean|byte|extends|final|finally|implements|instanceof|interface|native|null|package|strictfp|super|synchronized|throws|transient
+CPP_JAVA_KW catch|private|protected|this|throw|try
+CPP_KW     alignas|alignof|and|and_eq|asm|bitand|bitor|char8_t|char16_t|char32_t|compl|concept|const_cast|consteval|constexpr|constinit|co_await|co_return|co_yield|decltype|delete|dynamic_cast|explicit|export|friend|mutable|namespace|noexcept|not|not_eq|nullptr|operator|or|or_eq|reinterpret_cast|requires|static_assert|static_cast|template|thread_local|typeid|typename|using|virtual|wchar_t|xor|xor_eq
+JAVA_KW    _|abstract|assert|byte|extends|final|finally|implements|instanceof|interface|native|null|package|strictfp|super|synchronized|throws|transient
 
 %%
 
@@ -51,12 +54,19 @@ JAVA_KW    _|abstract|assert|boolean|byte|extends|final|finally|implements|insta
 "#"[ \t]*include[ \t]*"<iostream>" { return CPP_HEADER; }
 "#"                              { return DIRECTIVE; }
 "int"                            { return INT; }
+"float"                          { return FLOAT_TYPE; }
+"bool"                           { if (yyextra->language != CV_LANG_JAVA) return BOOL_TYPE; COPY_TOKEN(IDENTIFIER); }
+"boolean"                        { if (yyextra->language == CV_LANG_JAVA) return BOOLEAN_TYPE; COPY_TOKEN(IDENTIFIER); }
+"true"                           { yylval->boolean = true; return BOOLEAN_LITERAL; }
+"false"                          { yylval->boolean = false; return BOOLEAN_LITERAL; }
 "void"                           { return VOID; }
 "return"                         { return RETURN; }
 "if"                             { return IF; }
 "else"                           { return ELSE; }
 "while"                          { return WHILE; }
+"for"                            { return FOR; }
 "main"                           { return MAIN; }
+"print"                          { return PRINT; }
 "printf"                         { return PRINTF; }
 "scanf"                          { return SCANF; }
 "public"                         { if (yyextra->language != CV_LANG_C) return PUBLIC; COPY_TOKEN(IDENTIFIER); }
@@ -69,19 +79,22 @@ JAVA_KW    _|abstract|assert|boolean|byte|extends|final|finally|implements|insta
 "!="                             { return NE; }
 "<="                             { return LE; }
 ">="                             { return GE; }
+"&&"                             { return AND; }
+"||"                             { return OR; }
 "<<"                             { return SHIFT_OUT; }
 ">>"                             { return SHIFT_IN; }
 "::"                             { return SCOPE; }
-"++"|"--"|"+="|"-="|"*="|"/="|"%="|"&&"|"||"|"->"|"<<="|">>="|">>>"|">>>="|"&="|"|="|"^=" {
+"++"|"--"|"+="|"-="|"*="|"/="|"%="|"->"|"<<="|">>="|">>>"|">>>="|"&="|"|="|"^=" {
     return UNSUPPORTED_OPERATOR;
 }
-[=+*/%<>(){};,&.\[\]-]           { return (unsigned char)yytext[0]; }
+[=+*/%!<>(){};,&.\[\]-]          { return (unsigned char)yytext[0]; }
 {C_CPP_KW}                       { if (yyextra->language != CV_LANG_JAVA) return UNSUPPORTED_KEYWORD; COPY_TOKEN(IDENTIFIER); }
 {C_KW}                           { if (yyextra->language == CV_LANG_C) return UNSUPPORTED_KEYWORD; COPY_TOKEN(IDENTIFIER); }
 {CPP_JAVA_KW}                    { if (yyextra->language != CV_LANG_C) return UNSUPPORTED_KEYWORD; COPY_TOKEN(IDENTIFIER); }
 {CPP_KW}                        { if (yyextra->language == CV_LANG_CPP) return UNSUPPORTED_KEYWORD; COPY_TOKEN(IDENTIFIER); }
 {JAVA_KW}                       { if (yyextra->language == CV_LANG_JAVA) return UNSUPPORTED_KEYWORD; COPY_TOKEN(IDENTIFIER); }
 {IDENT}                          { COPY_TOKEN(IDENTIFIER); }
+{FLOATING}                       { COPY_TOKEN(FLOAT_LITERAL); }
 0[0-9]+|[0-9]+{IDENT}            {
     cv_diagnostic(yyextra, CV_DIAGNOSTIC_LEXICAL, *yylloc, "expected a decimal integer without a leading zero or suffix");
     return INVALID;

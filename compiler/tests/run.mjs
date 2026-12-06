@@ -130,8 +130,9 @@ check('Java println rejected in C++ mode', 'cpp',
 
 for (const source of ['c', 'cpp', 'java']) {
   for (const mode of ['c', 'cpp', 'java']) {
+    // In C, "public" can start a wrapper-free assignment. "class" then fails.
     if (mode !== source) check(`${source} starter rejected in ${mode} mode`, mode, starter(source),
-      /:1:1: syntax error:/)
+      source === 'java' && mode === 'c' ? /:1:8: syntax error:/ : /:1:1: syntax error:/)
   }
 }
 
@@ -148,7 +149,7 @@ check('Unexpected trailing token rejects an otherwise valid program', 'c',
 check('Increment does not masquerade as two unary operators', 'cpp',
   'int main() { int n = ++x; }', /:1:22: syntax error:.*unsupported operator/)
 check('A reserved keyword cannot be used as an integer name', 'java',
-  javaProgram('    int boolean;'), /:3:9: syntax error:.*unsupported keyword/)
+  javaProgram('    int boolean;'), /:3:9: syntax error:.*unexpected boolean/)
 check('C include directive requires its own line', 'c',
   '#include <stdio.h> int main() {}', /:1:20: syntax error: start main on a new line/)
 check('C scanf conversion count must match target count', 'c',
@@ -159,6 +160,45 @@ check('Scanner setup must be the first statement', 'java',
 check('Scanner read cannot be embedded in arithmetic', 'java',
   'import java.util.Scanner;\n' + javaProgram('    Scanner s = new Scanner(System.in);\n    int n = s.nextInt() + 1;'),
   /:5:25: syntax error:.*expecting.*';'/)
+
+for (const language of ['c', 'cpp', 'java']) {
+  const booleanType = language === 'java' ? 'boolean' : 'bool'
+  const otherBooleanType = language === 'java' ? 'bool' : 'boolean'
+  check(language + ' wrapper-free typed declarations, control flow and shared print', language, [
+    '{',
+    '  int main = 0;',
+    '  float value = 1.e2 + .25 + 3E-2;',
+    '  ' + booleanType + ' active = true;',
+    '  for (int i = 0; active && i < 2; i = i + 1) {',
+    '    if (!false || i == 1) print(value); else print(main);',
+    '  }',
+    '  for (main = 0; main < 2; main = main + 1) print(main);',
+    '  while (active) active = false;',
+    '  if (active) print(active);',
+    '}',
+  ].join('\n'))
+  check(language + ' allows the other Boolean spelling as an identifier', language,
+    'int ' + otherBooleanType + ' = 1; print(' + otherBooleanType + ');')
+  check(language + ' rejects the other Boolean declaration spelling', language,
+    otherBooleanType + ' active = true;', /:1:\d+: syntax error:/)
+  check(language + ' requires a for condition', language,
+    'for (int i = 0; ; i = i + 1) print(i);', /:1:17: syntax error:.*unexpected ';'/)
+  check(language + ' requires an assignment for the for update', language,
+    'for (int i = 0; i < 2; i + 1) print(i);', /:1:\d+: syntax error:.*unexpected '\+'/)
+  check(language + ' reports invalid logical syntax', language,
+    'print(true && );', /:1:15: syntax error:.*unexpected '\)'/)
+  check(language + ' requires exactly one shared print expression', language,
+    'print(1, 2);', /:1:8: syntax error:.*unexpected ','/)
+}
+
+check('C++ rejects a C-style main parameter list without a header', 'cpp',
+  'int main(void) {}', /:1:10: syntax error:.*main\(void\).*C mode/)
+check('Java rejects a C-style main wrapper without a header', 'java',
+  'int main() {}', /:1:9: syntax error:.*unexpected '\('/)
+check('C rejects a C++ output statement in wrapper-free source', 'c',
+  'std::cout << 1;', /:1:1: syntax error:.*available in C\+\+ mode/)
+check('C++ rejects a Java output statement in wrapper-free source', 'cpp',
+  'System.out.println(1);', /:1:1: syntax error:.*available in Java mode/)
 
 console.log(`Passed ${passed} parser CLI checks.`)
 const astExecutable = fileURLToPath(new URL('ast-test' + (windows ? '.exe' : ''), buildDirectory))

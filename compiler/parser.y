@@ -59,7 +59,7 @@ static bool require_name(CvContext *ctx, const char *actual, const char *expecte
     return false;
 }
 
-static bool require_integer_name(CvContext *ctx, const char *name, CvSpan span)
+static bool require_variable_name(CvContext *ctx, const char *name, CvSpan span)
 {
     if (!ctx->scanner_name || strcmp(ctx->scanner_name, name) != 0)
         return true;
@@ -67,10 +67,9 @@ static bool require_integer_name(CvContext *ctx, const char *name, CvSpan span)
     return false;
 }
 
-static bool require_header_line(CvContext *ctx, bool has_header, CvSpan header,
-                                CvSpan main_start)
+static bool require_header_line(CvContext *ctx, CvSpan header, CvSpan main_start)
 {
-    if (!has_header || header.last_line < main_start.first_line)
+    if (header.last_line < main_start.first_line)
         return true;
     cv_diagnostic(ctx, CV_DIAGNOSTIC_SYNTAX, main_start, "start main on a new line after #include");
     return false;
@@ -88,6 +87,12 @@ static bool require_header_line(CvContext *ctx, bool has_header, CvSpan header,
     (target)->as.binary.right = (rhs); \
 } while (0)
 
+#define UNARY(target, span, operator, value) do { \
+    NODE(target, CV_AST_UNARY, span); \
+    (target)->as.unary.op = (operator); \
+    (target)->as.unary.operand = (value); \
+} while (0)
+
 #define TEXT_NODE(target, kind, span, value) do { \
     NODE(target, kind, span); \
     (target)->as.text = (value); \
@@ -99,7 +104,8 @@ static bool require_header_line(CvContext *ctx, bool has_header, CvSpan header,
 }
 
 %union {
-    bool present;
+    bool boolean;
+    CvType type;
     const char *text;
     CvAst *node;
     CvList list;
@@ -108,58 +114,86 @@ static bool require_header_line(CvContext *ctx, bool has_header, CvSpan header,
 %token LANGUAGE_C "C source" LANGUAGE_CPP "C++ source" LANGUAGE_JAVA "Java source"
 %token C_HEADER "#include <stdio.h>" CPP_HEADER "#include <iostream>" DIRECTIVE "unsupported directive"
 %token INT "int" VOID "void" RETURN "return" IF "if" ELSE "else" WHILE "while"
-%token MAIN "main" PRINTF "printf" SCANF "scanf"
+%token FLOAT_TYPE "float" BOOL_TYPE "bool" BOOLEAN_TYPE "boolean"
+%token FOR "for" MAIN "main" PRINT "print" PRINTF "printf" SCANF "scanf"
 %token PUBLIC "public" CLASS "class" STATIC "static" IMPORT "import" NEW "new"
 %token UNSUPPORTED_KEYWORD "unsupported keyword" UNSUPPORTED_OPERATOR "unsupported operator"
 %token EQ "==" NE "!=" LE "<=" GE ">=" SHIFT_OUT "<<" SHIFT_IN ">>" SCOPE "::"
+%token AND "&&" OR "||"
 %token INVALID "invalid token"
 %token END 0 "end of input"
-%token <text> IDENTIFIER "identifier" INTEGER "integer"
+%token <text> IDENTIFIER "identifier" INTEGER "integer" FLOAT_LITERAL "float literal"
+%token <boolean> BOOLEAN_LITERAL "boolean literal"
 %token <text> STRING_LITERAL "string literal" CHAR_LITERAL "character literal"
-%type <present> c_header cpp_header
+%type <type> declaration_type
 %type <text> name cpp_stream
-%type <node> program block block_item statement expression arithmetic optional_initializer
+%type <node> program_body native_program native_main educational_block block block_item
+%type <node> declaration assignment for_initializer statement expression arithmetic optional_initializer
 %type <node> c_output c_input c_target cpp_output cpp_input cpp_output_value cpp_target
 %type <node> java_class java_main java_block java_output java_output_value assignment_value java_read
-%type <list> block_items c_arguments c_targets cpp_output_items cpp_targets java_block_items
+%type <list> block_items nonempty_block_items c_arguments c_targets cpp_output_items cpp_targets java_block_items
 
 %nonassoc IF_WITHOUT_ELSE
 %nonassoc ELSE
+%left OR
+%left AND
 %left EQ NE
 %left '<' '>' LE GE
 %left '+' '-'
 %left '*' '/' '%'
-%right UNARY_SIGN
+%right UNARY_PREFIX
 
 %%
 
 source:
-    program { ctx->root = $1; }
-;
-
-program:
-    LANGUAGE_C c_header INT MAIN '(' c_parameters ')' block {
-        if (!require_header_line(ctx, $2, @2, @3)) YYABORT;
-        NODE($$, CV_AST_PROGRAM, @$);
-        $$->as.program.language = ctx->language;
-        $$->as.program.body = $8;
-    }
-  | LANGUAGE_CPP cpp_header INT MAIN '(' ')' block {
-        if (!require_header_line(ctx, $2, @2, @3)) YYABORT;
-        NODE($$, CV_AST_PROGRAM, @$);
-        $$->as.program.language = ctx->language;
-        $$->as.program.body = $7;
-    }
-  | LANGUAGE_JAVA java_import java_class {
-        NODE($$, CV_AST_PROGRAM, @$);
-        $$->as.program.language = ctx->language;
-        $$->as.program.body = $3;
+    program_body {
+        NODE(ctx->root, CV_AST_PROGRAM, @$);
+        ctx->root->as.program.language = ctx->language;
+        ctx->root->as.program.body = $1;
     }
 ;
 
-c_header: /* empty */ { $$ = false; } | C_HEADER { $$ = true; } ;
-cpp_header: /* empty */ { $$ = false; } | CPP_HEADER { $$ = true; } ;
-c_parameters: /* empty */ | VOID ;
+program_body:
+    LANGUAGE_C native_program { $$ = $2; }
+  | LANGUAGE_CPP native_program { $$ = $2; }
+  | LANGUAGE_JAVA java_import java_class { $$ = $3; }
+  | LANGUAGE_JAVA educational_block { $$ = $2; }
+;
+
+native_program:
+    native_main
+  | native_header native_main {
+        if (!require_header_line(ctx, @1, @2)) YYABORT;
+        $$ = $2;
+    }
+  | educational_block
+;
+
+native_header:
+    C_HEADER { REQUIRE_LANGUAGE(CV_LANG_C, @1, "#include <stdio.h> is available in C mode"); }
+  | CPP_HEADER { REQUIRE_LANGUAGE(CV_LANG_CPP, @1, "#include <iostream> is available in C++ mode"); }
+;
+
+native_main:
+    declaration_type MAIN '(' {
+        if ($1 != CV_TYPE_INT) {
+            cv_diagnostic(ctx, CV_DIAGNOSTIC_SYNTAX, @1, "main must have an int return type");
+            YYABORT;
+        }
+    } main_parameters ')' block { $$ = $7; }
+;
+
+main_parameters:
+    /* empty */
+  | VOID { REQUIRE_LANGUAGE(CV_LANG_C, @1, "main(void) is available in C mode"); }
+;
+
+educational_block:
+    block_items {
+        NODE($$, CV_AST_BLOCK, @$);
+        $$->as.block.statements = $1.first;
+    }
+;
 
 java_import:
     /* empty */
@@ -225,17 +259,34 @@ block:
 
 block_items:
     /* empty */ { $$ = (CvList){0}; }
-  | block_items block_item { $$ = cv_append($1, $2); }
+  | nonempty_block_items
+;
+
+nonempty_block_items:
+    block_item { $$ = cv_append((CvList){0}, $1); }
+  | nonempty_block_items block_item { $$ = cv_append($1, $2); }
 ;
 
 block_item:
     statement
-  | INT name optional_initializer ';' {
-        if (!require_integer_name(ctx, $2, @2)) YYABORT;
+  | declaration ';' { $$ = $1; $$->span = @$; }
+;
+
+declaration:
+    declaration_type name optional_initializer {
+        if (!require_variable_name(ctx, $2, @2)) YYABORT;
         NODE($$, CV_AST_DECLARE, @$);
+        $$->as.declaration.type = $1;
         $$->as.declaration.name = $2;
         $$->as.declaration.initializer = $3;
     }
+;
+
+declaration_type:
+    INT { $$ = CV_TYPE_INT; }
+  | FLOAT_TYPE { $$ = CV_TYPE_FLOAT; }
+  | BOOL_TYPE { $$ = CV_TYPE_BOOL; }
+  | BOOLEAN_TYPE { $$ = CV_TYPE_BOOL; }
 ;
 
 optional_initializer:
@@ -248,14 +299,23 @@ assignment_value:
   | java_read
 ;
 
-statement:
-    block
-  | name '=' assignment_value ';' {
-        if (!require_integer_name(ctx, $1, @1)) YYABORT;
+assignment:
+    name '=' assignment_value {
+        if (!require_variable_name(ctx, $1, @1)) YYABORT;
         NODE($$, CV_AST_ASSIGN, @$);
         $$->as.assignment.name = $1;
         $$->as.assignment.value = $3;
     }
+;
+
+for_initializer:
+    declaration
+  | assignment
+;
+
+statement:
+    block
+  | assignment ';' { $$ = $1; $$->span = @$; }
   | IF '(' expression ')' statement %prec IF_WITHOUT_ELSE {
         NODE($$, CV_AST_IF, @$);
         $$->as.conditional.condition = $3;
@@ -271,6 +331,18 @@ statement:
         NODE($$, CV_AST_WHILE, @$);
         $$->as.loop.condition = $3;
         $$->as.loop.body = $5;
+    }
+  | FOR '(' for_initializer ';' expression ';' assignment ')' statement {
+        NODE($$, CV_AST_FOR, @$);
+        $$->as.for_statement.initializer = $3;
+        $$->as.for_statement.condition = $5;
+        $$->as.for_statement.update = $7;
+        $$->as.for_statement.body = $9;
+    }
+  | PRINT '(' expression ')' ';' {
+        NODE($$, CV_AST_OUTPUT, @$);
+        $$->as.output.items = $3;
+        $$->as.output.newline = true;
     }
   | RETURN expression ';' {
         if (ctx->language == CV_LANG_JAVA) {
@@ -400,12 +472,15 @@ java_read:
 name:
     IDENTIFIER
   | MAIN { $$ = "main"; }
+  | PRINT { $$ = "print"; }
   | PRINTF { $$ = "printf"; }
   | SCANF { $$ = "scanf"; }
 ;
 
 expression:
     arithmetic
+  | expression OR expression  { BINARY($$, @$, $1, CV_OP_OR, $3); }
+  | expression AND expression { BINARY($$, @$, $1, CV_OP_AND, $3); }
   | expression EQ expression  { BINARY($$, @$, $1, CV_OP_EQ, $3); }
   | expression NE expression  { BINARY($$, @$, $1, CV_OP_NE, $3); }
   | expression '<' expression { BINARY($$, @$, $1, CV_OP_LT, $3); }
@@ -416,21 +491,19 @@ expression:
 
 arithmetic:
     INTEGER { TEXT_NODE($$, CV_AST_INTEGER, @1, $1); }
+  | FLOAT_LITERAL { TEXT_NODE($$, CV_AST_FLOAT, @1, $1); }
+  | BOOLEAN_LITERAL {
+        NODE($$, CV_AST_BOOL, @1);
+        $$->as.boolean = $1;
+    }
   | name {
-        if (!require_integer_name(ctx, $1, @1)) YYABORT;
+        if (!require_variable_name(ctx, $1, @1)) YYABORT;
         TEXT_NODE($$, CV_AST_IDENTIFIER, @1, $1);
     }
   | '(' expression ')' { $$ = $2; $$->span = @$; }
-  | '+' arithmetic %prec UNARY_SIGN {
-        NODE($$, CV_AST_UNARY, @$);
-        $$->as.unary.op = CV_OP_POSITIVE;
-        $$->as.unary.operand = $2;
-    }
-  | '-' arithmetic %prec UNARY_SIGN {
-        NODE($$, CV_AST_UNARY, @$);
-        $$->as.unary.op = CV_OP_NEGATIVE;
-        $$->as.unary.operand = $2;
-    }
+  | '+' arithmetic %prec UNARY_PREFIX { UNARY($$, @$, CV_OP_POSITIVE, $2); }
+  | '-' arithmetic %prec UNARY_PREFIX { UNARY($$, @$, CV_OP_NEGATIVE, $2); }
+  | '!' arithmetic %prec UNARY_PREFIX { UNARY($$, @$, CV_OP_NOT, $2); }
   | arithmetic '+' arithmetic { BINARY($$, @$, $1, CV_OP_ADD, $3); }
   | arithmetic '-' arithmetic { BINARY($$, @$, $1, CV_OP_SUBTRACT, $3); }
   | arithmetic '*' arithmetic { BINARY($$, @$, $1, CV_OP_MULTIPLY, $3); }

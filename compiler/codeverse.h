@@ -8,9 +8,14 @@
 extern "C" {
 #endif
 
-#define CV_AST_VERSION 1
+#define CV_AST_VERSION 2
 
 typedef enum { CV_LANG_C, CV_LANG_CPP, CV_LANG_JAVA } CvLanguage;
+
+/* Zero is reserved for an uninitialized declaration type. */
+typedef enum {
+    CV_TYPE_INT = 1, CV_TYPE_FLOAT, CV_TYPE_BOOL
+} CvType;
 
 typedef struct {
     int first_line, first_column;
@@ -21,13 +26,15 @@ typedef enum {
     CV_AST_PROGRAM, CV_AST_BLOCK, CV_AST_DECLARE, CV_AST_ASSIGN,
     CV_AST_IF, CV_AST_WHILE, CV_AST_RETURN, CV_AST_OUTPUT, CV_AST_INPUT,
     CV_AST_BINARY, CV_AST_UNARY, CV_AST_INTEGER, CV_AST_IDENTIFIER,
-    CV_AST_TEXT, CV_AST_READ_INT
+    CV_AST_TEXT, CV_AST_READ_INT,
+    CV_AST_FLOAT, CV_AST_BOOL, CV_AST_FOR
 } CvAstKind;
 
 typedef enum {
     CV_OP_ADD, CV_OP_SUBTRACT, CV_OP_MULTIPLY, CV_OP_DIVIDE, CV_OP_REMAINDER,
     CV_OP_EQ, CV_OP_NE, CV_OP_LT, CV_OP_LE, CV_OP_GT, CV_OP_GE,
-    CV_OP_POSITIVE, CV_OP_NEGATIVE
+    CV_OP_POSITIVE, CV_OP_NEGATIVE,
+    CV_OP_AND, CV_OP_OR, CV_OP_NOT
 } CvOperator;
 
 typedef struct CvAst CvAst;
@@ -38,7 +45,11 @@ struct CvAst {
     union {
         struct { CvLanguage language; const CvAst *body; } program;
         struct { const CvAst *statements; } block;
-        struct { const char *name; const CvAst *initializer; } declaration;
+        struct {
+            const char *name;
+            const CvAst *initializer;
+            CvType type;
+        } declaration;
         struct { const char *name; const CvAst *value; } assignment;
         struct { const CvAst *condition, *then_branch, *else_branch; } conditional;
         struct { const CvAst *condition, *body; } loop;
@@ -47,7 +58,14 @@ struct CvAst {
         struct { const CvAst *targets; } input;
         struct { CvOperator op; const CvAst *left, *right; } binary;
         struct { CvOperator op; const CvAst *operand; } unary;
-        const char *text;
+        const char *text; /* Integer and float spelling, identifier, or decoded output text. */
+        bool boolean; /* CV_AST_BOOL */
+        struct {
+            const CvAst *initializer; /* Declaration or assignment. */
+            const CvAst *condition; /* Required expression. */
+            const CvAst *update; /* Assignment. */
+            const CvAst *body;
+        } for_statement;
     } as;
 };
 
