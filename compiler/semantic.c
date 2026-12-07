@@ -82,7 +82,7 @@ static int add_diagnostic(Analysis *analysis, const char *code,
 }
 
 static int add_annotation(Analysis *analysis, const CvAst *node,
-                          DataType type, int symbol_id)
+                          DataType type, int symbol_id, int target_symbol_id)
 {
     SemanticResult *result = analysis->result;
     if (result->annotation_count == INT_MAX) {
@@ -99,7 +99,7 @@ static int add_annotation(Analysis *analysis, const CvAst *node,
     }
     result->annotations = items;
     result->annotations[result->annotation_count++] =
-        (SemanticAnnotation){node, type, symbol_id};
+        (SemanticAnnotation){node, type, symbol_id, target_symbol_id};
     return 1;
 }
 
@@ -251,7 +251,7 @@ static DataType infer_expression(Analysis *analysis, const CvAst *node)
                        "AST node is not a supported expression.", node);
         break;
     }
-    add_annotation(analysis, node, type, symbol_id);
+    add_annotation(analysis, node, type, symbol_id, -1);
     return type;
 }
 
@@ -309,17 +309,23 @@ static int analyze_declaration(Analysis *analysis, const CvAst *node)
     DataType type = convert_type(node->as.declaration.type);
     if (type == TYPE_ERROR) {
         add_diagnostic(analysis, "SEM009", "Declaration has an invalid data type.", node);
+        add_annotation(analysis, node, TYPE_ERROR, -1, -1);
         return !analysis->failed;
     }
+    const Symbol *inserted_symbol = NULL;
     SymbolTableStatus status = symbol_table_insert(
         &analysis->symbols, analysis->current_scope_id,
-        node->as.declaration.name, type, node->span.first_line, NULL);
+        node->as.declaration.name, type, node->span.first_line,
+        &inserted_symbol);
+    int target_symbol_id = -1;
     if (status == SYMBOL_TABLE_DUPLICATE) {
         add_diagnostic(analysis, "SEM002",
                        "Variable is already declared in this scope.", node);
     } else if (status != SYMBOL_TABLE_OK) {
         analysis->failed = 1;
         return 0;
+    } else {
+        target_symbol_id = inserted_symbol->symbol_id;
     }
     const CvAst *initializer = node->as.declaration.initializer;
     if (initializer) {
@@ -329,6 +335,7 @@ static int analyze_declaration(Analysis *analysis, const CvAst *node)
                            "Initializer type must match the declared variable type.",
                            initializer);
     }
+    add_annotation(analysis, node, TYPE_ERROR, -1, target_symbol_id);
     return !analysis->failed;
 }
 
@@ -336,10 +343,12 @@ static int analyze_assignment(Analysis *analysis, const CvAst *node)
 {
     const Symbol *target = resolve_name(
         analysis, node->as.assignment.name, node);
+    int target_symbol_id = target ? target->symbol_id : -1;
     DataType value_type = infer_expression(analysis, node->as.assignment.value);
     if (target && value_type != TYPE_ERROR && target->data_type != value_type)
         add_diagnostic(analysis, "SEM004",
                        "Assignment value type must match the variable type.", node);
+    add_annotation(analysis, node, TYPE_ERROR, -1, target_symbol_id);
     return !analysis->failed;
 }
 

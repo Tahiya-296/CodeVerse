@@ -139,9 +139,12 @@ static void test_declarations_and_resolution(void)
 {
     Fixture f = {0}; CvAst *body; CvAst *root = make_program(&f, &body);
     CvAst *head = NULL, *tail = NULL;
-    append(&head, &tail, declaration(&f, "n", CV_TYPE_INT, integer(&f, "7", 2), 2));
-    append(&head, &tail, declaration(&f, "scale", CV_TYPE_FLOAT, floating(&f, "0.5", 3), 3));
-    append(&head, &tail, declaration(&f, "ready", CV_TYPE_BOOL, boolean(&f, 1, 4), 4));
+    CvAst *decl_n = declaration(&f, "n", CV_TYPE_INT, integer(&f, "7", 2), 2);
+    CvAst *decl_scale = declaration(&f, "scale", CV_TYPE_FLOAT, floating(&f, "0.5", 3), 3);
+    CvAst *decl_ready = declaration(&f, "ready", CV_TYPE_BOOL, boolean(&f, 1, 4), 4);
+    append(&head, &tail, decl_n);
+    append(&head, &tail, decl_scale);
+    append(&head, &tail, decl_ready);
     CvAst *use = identifier(&f, "n", 5);
     append(&head, &tail, output(&f, use, 5));
     body->as.block.statements = head;
@@ -152,6 +155,13 @@ static void test_declarations_and_resolution(void)
     assert(a && a->inferred_type == TYPE_INT && a->resolved_symbol_id > 0);
     const Symbol *s = semantic_get_symbol(r, a->resolved_symbol_id);
     assert(s && strcmp(s->name, "n") == 0 && s->data_type == TYPE_INT);
+    const SemanticAnnotation *decl_a = semantic_get_annotation(r, decl_n);
+    const SemanticAnnotation *decl_b = semantic_get_annotation(r, decl_scale);
+    const SemanticAnnotation *decl_c = semantic_get_annotation(r, decl_ready);
+    assert(decl_a && decl_b && decl_c);
+    assert(decl_a->target_symbol_id == a->resolved_symbol_id);
+    assert(decl_b->target_symbol_id > 0 && decl_c->target_symbol_id > 0);
+    assert(decl_a->resolved_symbol_id == -1 && decl_a->inferred_type == TYPE_ERROR);
     assert(s->scope_id == 0 && r->symbol_count == 3 && r->scope_count == 1);
     semantic_result_dispose(r);
     puts("PASS typed declarations, annotations, and symbol resolution");
@@ -170,11 +180,23 @@ static void test_undeclared_and_redeclaration(void)
 
     memset(&f, 0, sizeof f); root = make_program(&f, &body);
     CvAst *head = NULL, *tail = NULL;
-    append(&head, &tail, declaration(&f, "same", CV_TYPE_INT, NULL, 3));
-    append(&head, &tail, declaration(&f, "same", CV_TYPE_FLOAT, NULL, 4));
+    CvAst *first_decl = declaration(&f, "same", CV_TYPE_INT, NULL, 3);
+    CvAst *duplicate_decl = declaration(&f, "same", CV_TYPE_FLOAT, NULL, 4);
+    append(&head, &tail, first_decl);
+    append(&head, &tail, duplicate_decl);
     body->as.block.statements = head;
     r = semantic_analyze(root);
     expect_diagnostic(r, "SEM002", 4);
+    assert(semantic_get_annotation(r, first_decl)->target_symbol_id > 0);
+    assert(semantic_get_annotation(r, duplicate_decl)->target_symbol_id == -1);
+    semantic_result_dispose(r);
+
+    memset(&f, 0, sizeof f); root = make_program(&f, &body);
+    CvAst *bad_target = assignment(&f, "missing", integer(&f, "1", 6), 6);
+    body->as.block.statements = bad_target;
+    r = semantic_analyze(root);
+    expect_diagnostic(r, "SEM001", 6);
+    assert(semantic_get_annotation(r, bad_target)->target_symbol_id == -1);
     semantic_result_dispose(r);
     puts("PASS undeclared identifiers and duplicate declarations");
 }
@@ -183,22 +205,51 @@ static void test_nested_shadowing_and_scope_error(void)
 {
     Fixture f = {0}; CvAst *body; CvAst *root = make_program(&f, &body);
     CvAst *head = NULL, *tail = NULL;
-    append(&head, &tail, declaration(&f, "item", CV_TYPE_INT, NULL, 2));
+    CvAst *outer_decl = declaration(&f, "item", CV_TYPE_INT, NULL, 2);
+    append(&head, &tail, outer_decl);
     CvAst *ih = NULL, *it = NULL;
-    append(&ih, &it, declaration(&f, "item", CV_TYPE_FLOAT, NULL, 4));
+    CvAst *inner_decl = declaration(&f, "item", CV_TYPE_FLOAT, NULL, 4);
+    append(&ih, &it, inner_decl);
     CvAst *inner_use = identifier(&f, "item", 5);
     append(&ih, &it, output(&f, inner_use, 5));
+    CvAst *inner_assignment_use = identifier(&f, "item", 6);
+    CvAst *inner_assignment = assignment(&f, "item", inner_assignment_use, 6);
+    append(&ih, &it, inner_assignment);
     append(&head, &tail, block(&f, ih, 3));
     CvAst *outer_use = identifier(&f, "item", 7);
     append(&head, &tail, output(&f, outer_use, 7));
+    CvAst *outer_assignment_use = identifier(&f, "item", 8);
+    CvAst *outer_assignment = assignment(&f, "item", outer_assignment_use, 8);
+    append(&head, &tail, outer_assignment);
     body->as.block.statements = head;
 
     SemanticResult *r = semantic_analyze(root);
     assert(r && r->success && r->scope_count == 2);
     const SemanticAnnotation *inner = semantic_get_annotation(r, inner_use);
     const SemanticAnnotation *outer = semantic_get_annotation(r, outer_use);
+    const SemanticAnnotation *outer_decl_a = semantic_get_annotation(r, outer_decl);
+    const SemanticAnnotation *inner_decl_a = semantic_get_annotation(r, inner_decl);
+    const SemanticAnnotation *inner_assignment_a = semantic_get_annotation(r, inner_assignment);
+    const SemanticAnnotation *inner_assignment_use_a = semantic_get_annotation(
+        r, inner_assignment_use);
+    const SemanticAnnotation *outer_assignment_a = semantic_get_annotation(
+        r, outer_assignment);
+    const SemanticAnnotation *outer_assignment_use_a = semantic_get_annotation(
+        r, outer_assignment_use);
     assert(inner && outer && inner->resolved_symbol_id != outer->resolved_symbol_id);
     assert(inner->inferred_type == TYPE_FLOAT && outer->inferred_type == TYPE_INT);
+    assert(outer_decl_a && inner_decl_a && inner_assignment_a &&
+           inner_assignment_use_a && outer_assignment_a &&
+           outer_assignment_use_a);
+    assert(outer_decl_a->target_symbol_id > 0 &&
+           inner_decl_a->target_symbol_id > 0 &&
+           outer_decl_a->target_symbol_id != inner_decl_a->target_symbol_id);
+    assert(outer_decl_a->target_symbol_id == outer->resolved_symbol_id);
+    assert(inner_decl_a->target_symbol_id == inner->resolved_symbol_id);
+    assert(inner_assignment_a->target_symbol_id == inner->resolved_symbol_id);
+    assert(inner_assignment_use_a->resolved_symbol_id == inner->resolved_symbol_id);
+    assert(outer_assignment_a->target_symbol_id == outer_decl_a->target_symbol_id);
+    assert(outer_assignment_use_a->resolved_symbol_id == outer_decl_a->target_symbol_id);
     semantic_result_dispose(r);
 
     memset(&f, 0, sizeof f); root = make_program(&f, &body);
@@ -214,6 +265,69 @@ static void test_nested_shadowing_and_scope_error(void)
     semantic_result_dispose(r);
     puts("PASS nested scopes, shadowing, and out-of-scope use");
 }
+
+#ifdef CODEVERSE_SEMANTIC_TEST_WITH_PARSER
+static void test_parsed_source_target_bindings(void)
+{
+    static const char source[] =
+        "int value = 1;\n"
+        "{\n"
+        "    int value = 2;\n"
+        "    value = value + 1;\n"
+        "}\n"
+        "value = value + 1;\n";
+    CvParseResult parse_result = {0};
+    assert(cv_parse(CV_LANG_C, source, strlen(source), &parse_result));
+
+    const CvAst *body = parse_result.root->as.program.body;
+    const CvAst *outer_declaration = body->as.block.statements;
+    const CvAst *nested_block = outer_declaration->next;
+    const CvAst *outer_assignment = nested_block->next;
+    assert(outer_declaration->kind == CV_AST_DECLARE);
+    assert(nested_block->kind == CV_AST_BLOCK);
+    assert(outer_assignment->kind == CV_AST_ASSIGN);
+
+    const CvAst *inner_declaration = nested_block->as.block.statements;
+    const CvAst *inner_assignment = inner_declaration->next;
+    assert(inner_declaration->kind == CV_AST_DECLARE);
+    assert(inner_assignment->kind == CV_AST_ASSIGN);
+
+    SemanticResult *semantic_result = semantic_analyze(parse_result.root);
+    assert(semantic_result && semantic_result->success);
+    const SemanticAnnotation *outer_declaration_a = semantic_get_annotation(
+        semantic_result, outer_declaration);
+    const SemanticAnnotation *inner_declaration_a = semantic_get_annotation(
+        semantic_result, inner_declaration);
+    const SemanticAnnotation *inner_assignment_a = semantic_get_annotation(
+        semantic_result, inner_assignment);
+    const SemanticAnnotation *outer_assignment_a = semantic_get_annotation(
+        semantic_result, outer_assignment);
+    const SemanticAnnotation *inner_read_a = semantic_get_annotation(
+        semantic_result, inner_assignment->as.assignment.value->as.binary.left);
+    const SemanticAnnotation *outer_read_a = semantic_get_annotation(
+        semantic_result, outer_assignment->as.assignment.value->as.binary.left);
+
+    assert(outer_declaration_a && inner_declaration_a &&
+           inner_assignment_a && outer_assignment_a &&
+           inner_read_a && outer_read_a);
+    assert(outer_declaration_a->target_symbol_id > 0);
+    assert(inner_declaration_a->target_symbol_id > 0);
+    assert(outer_declaration_a->target_symbol_id !=
+           inner_declaration_a->target_symbol_id);
+    assert(inner_assignment_a->target_symbol_id ==
+           inner_declaration_a->target_symbol_id);
+    assert(outer_assignment_a->target_symbol_id ==
+           outer_declaration_a->target_symbol_id);
+    assert(inner_read_a->resolved_symbol_id ==
+           inner_declaration_a->target_symbol_id);
+    assert(outer_read_a->resolved_symbol_id ==
+           outer_declaration_a->target_symbol_id);
+
+    semantic_result_dispose(semantic_result);
+    cv_parse_result_dispose(&parse_result);
+    puts("PASS parsed source target bindings across nested scopes");
+}
+#endif
 
 static void test_for_loop_scope(void)
 {
@@ -231,8 +345,20 @@ static void test_for_loop_scope(void)
     body->as.block.statements = head;
     SemanticResult *r = semantic_analyze(root);
     expect_diagnostic(r, "SEM009", 5);
+    const SemanticAnnotation *init_a = semantic_get_annotation(r, init);
+    const SemanticAnnotation *update_a = semantic_get_annotation(r, update);
     const SemanticAnnotation *a = semantic_get_annotation(r, inside);
+    const SemanticAnnotation *condition_id = semantic_get_annotation(
+        r, cond->as.binary.left);
+    const SemanticAnnotation *update_id = semantic_get_annotation(
+        r, update->as.assignment.value->as.binary.left);
+    assert(init_a && init_a->target_symbol_id > 0);
+    assert(update_a && update_a->target_symbol_id == init_a->target_symbol_id);
     assert(a && a->inferred_type == TYPE_INT && a->resolved_symbol_id > 0);
+    assert(a->resolved_symbol_id == init_a->target_symbol_id);
+    assert(condition_id && update_id);
+    assert(condition_id->resolved_symbol_id == init_a->target_symbol_id);
+    assert(update_id->resolved_symbol_id == init_a->target_symbol_id);
     assert(r->scope_count == 3);
     semantic_result_dispose(r);
     puts("PASS for initializer/body visibility and loop-scope exit");
@@ -337,6 +463,9 @@ int main(void)
     test_declarations_and_resolution();
     test_undeclared_and_redeclaration();
     test_nested_shadowing_and_scope_error();
+#ifdef CODEVERSE_SEMANTIC_TEST_WITH_PARSER
+    test_parsed_source_target_bindings();
+#endif
     test_for_loop_scope();
     test_expression_operators();
     test_conditions_and_mismatches();

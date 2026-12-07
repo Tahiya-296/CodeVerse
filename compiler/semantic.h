@@ -32,6 +32,8 @@ typedef struct {
     const CvAst *node;
     DataType inferred_type;
     int resolved_symbol_id;
+    /* Set for declaration/assignment nodes; otherwise -1. */
+    int target_symbol_id;
 } SemanticAnnotation;
 
 typedef enum {
