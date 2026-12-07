@@ -10,6 +10,7 @@ const flex = process.env.FLEX || (windows ? 'win_flex' : 'flex')
 const cc = process.env.CC || 'gcc'
 const ar = process.env.AR || 'ar'
 const executable = windows ? 'build/codeverse-parse.exe' : 'build/codeverse-parse'
+const runnerExecutable = windows ? 'build/codeverse-run.exe' : 'build/codeverse-run'
 
 function run(command, args) {
   const result = spawnSync(command, args, { cwd: directory, stdio: 'inherit' })
@@ -64,6 +65,7 @@ librarySources.forEach((source, index) => {
 })
 run(ar, ['rcs', 'build/libcodeverse.a', ...objects])
 run(cc, [...flags, 'main.c', 'build/libcodeverse.a', '-o', executable])
+run(cc, [...flags, 'run.c', 'build/libcodeverse.a', '-o', runnerExecutable])
 
 if (process.argv.includes('--test')) {
   run(cc, [...flags, 'tests/ast.c', 'build/libcodeverse.a', '-o', 'build/ast-test' + (windows ? '.exe' : '')])
@@ -75,4 +77,5 @@ if (process.argv.includes('--test')) {
   run(cc, [...flags, 'tests/tac.c', 'build/libcodeverse.a', '-o', 'build/tac-test' + (windows ? '.exe' : '')])
   runTacTests(windows ? 'build/tac-test.exe' : 'build/tac-test')
   run(process.execPath, ['tests/run.mjs'])
+  run(process.execPath, ['tests/run-tac.mjs'])
 }

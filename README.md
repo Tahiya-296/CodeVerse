@@ -2,6 +2,15 @@
 
 CodeVerse is a browser-based workspace for writing and running C, C++, and Java. A React and Monaco frontend sends code and Standard Input to Vercel API functions, which submit it to Judge0 and return the result.
 
+## Vercel Preview demo
+
+The Vercel build on this branch compiles the Flex/Bison front end and CodeVerse runner, runs the compiler tests, and bundles the Linux runner with `/api/codeverse-run`. The preview Run button uses CodeVerse's own TAC interpreter.
+
+The demo supports a shared subset of straight-line integer programs in C, C++, and Java modes. Run the default starter to print `5`. Try `int x = ;` for a syntax diagnostic, `print(missing);` for a semantic diagnostic, or `int x = 0; print(5 / x);` for a runtime diagnostic. Standard Input and control-flow execution are outside this demo.
+
+To run the same compiler locally, install a C11 toolchain, Flex, and Bison 2.7 or newer, then run `node compiler/build.mjs --test`. Start Vite with `VITE_CODEVERSE_LOCAL_DEMO=1` and set the server-only `CODEVERSE_RUNNER_PATH` to the absolute path of the resulting `compiler/build/codeverse-run` executable (`.exe` on Windows). The Judge0 setup below still applies to the existing development mode without that opt-in.
+
+
 ## Features
 
 - Monaco code editor with syntax highlighting, Find, word wrap, and a line and column indicator.

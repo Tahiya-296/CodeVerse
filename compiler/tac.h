@@ -32,6 +32,21 @@ typedef struct {
     char message[256];
 } TacDiagnostic;
 
+typedef enum {
+    TAC_RUNTIME_OK,
+    TAC_RUNTIME_INVALID_PROGRAM,
+    TAC_RUNTIME_UNINITIALIZED_SLOT,
+    TAC_RUNTIME_DIVISION_BY_ZERO,
+    TAC_RUNTIME_OVERFLOW,
+    TAC_RUNTIME_OUTPUT_ERROR,
+    TAC_RUNTIME_OUT_OF_MEMORY
+} TacRuntimeStatus;
+
+typedef struct {
+    TacRuntimeStatus status;
+    char message[160];
+} TacRuntimeDiagnostic;
+
 /* parse_result and semantic must both describe a successful analysis of the
    same AST. They remain caller-owned and must live until this returns. */
 TacStatus tac_generate(const CvParseResult *parse_result,
@@ -41,6 +56,9 @@ void tac_program_dispose(TacProgram *program);
 size_t tac_program_instruction_count(const TacProgram *program);
 /* Writes the readable listing; returns false on stream error or bad arguments. */
 bool tac_program_write(FILE *stream, const TacProgram *program);
+/* Executes the supported Stage 1 TAC operations without invoking native code. */
+TacRuntimeStatus tac_program_execute(const TacProgram *program, FILE *output,
+                                     TacRuntimeDiagnostic *diagnostic);
 
 #ifdef __cplusplus
 }

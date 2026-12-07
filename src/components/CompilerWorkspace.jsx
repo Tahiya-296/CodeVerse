@@ -7,6 +7,9 @@ import { StdinPanel } from './StdinPanel'
 
 const POLL_INTERVAL_MS = 1000
 const EXECUTION_TIMEOUT_MS = 60_000
+const localDemo = import.meta.env.MODE === 'vercel'
+  || (import.meta.env.DEV && import.meta.env.VITE_CODEVERSE_LOCAL_DEMO === '1')
+const demoStarter = 'int x = 2; x = x + 3; print(x);\n'
 const starterCode = {
   c: `#include <stdio.h>
 
@@ -118,7 +121,7 @@ function normalizeResult(result) {
 
 export function CompilerWorkspace({ theme = 'dark' }) {
   const [language, setLanguage] = useState('cpp')
-  const [drafts, setDrafts] = useState(starterCode)
+  const [drafts, setDrafts] = useState(localDemo ? { c: demoStarter, cpp: demoStarter, java: demoStarter } : starterCode)
   const [input, setInput] = useState('')
   const [execution, setExecution] = useState(() => emptyExecution())
   const requestInFlight = useRef(null)
@@ -145,6 +148,26 @@ export function CompilerWorkspace({ theme = 'dark' }) {
     setExecution(emptyExecution('running'))
 
     try {
+      if (localDemo) {
+        const response = await fetch('/api/codeverse-run', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ language, sourceCode: drafts[language], input }),
+          signal,
+        })
+        const { status, stdout, stderr } = await readApiResponse(response)
+        signal.throwIfAborted()
+        setExecution({
+          ...emptyExecution(status),
+          output: stdout,
+          compilationError: status === 'compile-error' ? stderr : '',
+          runtimeError: status === 'runtime-error' ? stderr : '',
+          programDiagnostics: status === 'success' ? stderr : '',
+          statusDetail: 'CodeVerse local compiler',
+        })
+        return
+      }
+
       const submissionResponse = await fetch('/api/execute', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -219,7 +242,7 @@ export function CompilerWorkspace({ theme = 'dark' }) {
         />
 
         <div className="workspace-panels">
-          <StdinPanel value={input} onChange={setInput} />
+          <StdinPanel value={input} onChange={setInput} disabled={localDemo} />
           <OutputConsole output={execution.output} programDiagnostics={execution.programDiagnostics} />
           <ErrorDisplay
             compilationError={execution.compilationError}
