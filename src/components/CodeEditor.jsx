@@ -86,7 +86,7 @@ export function CodeEditor({
   }
 
   return (
-    <section className="editor-card" aria-label="Code editor">
+    <section className="editor-card" aria-label="Code editor" aria-describedby="editor-syntax-hint">
       <div className="editor-topbar">
         <div className="window-dots" aria-hidden="true"><i /><i /><i /></div>
         <span className="editor-file">{filename}</span>
@@ -97,6 +97,9 @@ export function CodeEditor({
           </select>
         </label>
       </div>
+      <p id="editor-syntax-hint" className="editor-hint">
+        CodeVerse supports a limited educational subset of C, C++, and Java. Use <code>print(expression);</code> for output. Conventional C/C++ output statements such as <code>printf()</code> and <code>cout</code> are not supported yet.
+      </p>
       <div className="editor-body">
         <Editor
           path={filename}

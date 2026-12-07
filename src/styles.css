@@ -55,6 +55,8 @@ h1 span { color: #ae94ff; }
 .editor-language { display: flex; align-items: center; gap: 8px; margin-left: auto; color: #c7c5d2; font-size: 11px; }
 .editor-language select { min-height: 32px; padding: 4px 7px; border: 1px solid #716096; border-radius: 5px; color: #e0d7ff; background: #28223c; color-scheme: dark; font: inherit; }
 .editor-language select:focus-visible { outline: 3px solid #9b7aff; outline-offset: 3px; }
+.editor-hint { margin: 0; padding: 10px 14px; border-bottom: 1px solid rgba(255,255,255,.08); color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.editor-hint code { font-family: var(--mono); }
 .editor-body { height: clamp(250px, 45vh, 360px); background: #171a26; font-size: 13px; }
 .editor-footer { border-top: 1px solid rgba(255,255,255,.07); height: 38px; display: flex; justify-content: flex-end; align-items: center; padding: 0 16px; color: var(--muted); font-size: 10px; }
 .site-footer { height: 70px; display: flex; align-items: center; justify-content: space-between; border-top: 1px solid rgba(255,255,255,.08); color: var(--muted); font-size: 9px; letter-spacing: .7px; position: relative; z-index: 1; }
@@ -110,6 +112,7 @@ h1 span { color: #ae94ff; }
 :root[data-theme='light'] .workspace-panel p { color: #69667a; }
 :root[data-theme='light'] .editor-card { border-color: rgba(39,36,58,.16); background: #fbfaff; box-shadow: 0 20px 60px rgba(39,36,58,.1); }
 :root[data-theme='light'] .editor-topbar,
+:root[data-theme='light'] .editor-hint,
 :root[data-theme='light'] .editor-footer { border-color: rgba(39,36,58,.12); }
 :root[data-theme='light'] .editor-file,
 :root[data-theme='light'] .editor-language { color: #514d65; }
