@@ -7,7 +7,7 @@ import { StdinPanel } from './StdinPanel'
 
 const POLL_INTERVAL_MS = 1000
 const EXECUTION_TIMEOUT_MS = 60_000
-const localDemo = import.meta.env.MODE === 'vercel'
+const localDemo = import.meta.env.MODE === 'vercel' || import.meta.env.MODE === 'render'
   || (import.meta.env.DEV && import.meta.env.VITE_CODEVERSE_LOCAL_DEMO === '1')
 const demoStarter = 'int x = 2; x = x + 3; print(x);\n'
 const starterCode = {

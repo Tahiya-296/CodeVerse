@@ -56,7 +56,9 @@ void tac_program_dispose(TacProgram *program);
 size_t tac_program_instruction_count(const TacProgram *program);
 /* Writes the readable listing; returns false on stream error or bad arguments. */
 bool tac_program_write(FILE *stream, const TacProgram *program);
-/* Executes the supported Stage 1 TAC operations without invoking native code. */
+/* Fold safe literal arithmetic in place and return the number of changes. */
+size_t tac_program_optimize(TacProgram *program);
+/* Lower TAC to educational target instructions and interpret them. */
 TacRuntimeStatus tac_program_execute(const TacProgram *program, FILE *output,
                                      TacRuntimeDiagnostic *diagnostic);
 

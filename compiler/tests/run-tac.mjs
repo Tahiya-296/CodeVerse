@@ -50,6 +50,24 @@ for (const language of languages) {
   assert.equal(result.stdout, '', `${language} negation-overflow stdout`)
   assert.match(result.stderr, /runtime error: signed 32-bit integer overflow/i,
     `${language} negation-overflow diagnostic`)
+
+  result = run(language,
+    'int x=0; for(int i=0; i<3; i=i+1) { x=x+2; } print(x);')
+  assert.equal(result.status, 0, `${language} control-flow case: ${result.stderr}`)
+  assert.equal(result.stdout, '6\n', `${language} control-flow stdout`)
+  assert.equal(result.stderr, '', `${language} control-flow stderr`)
 }
 
-console.log('PASS codeverse-run success, syntax, semantic, division, and overflow cases in c/cpp/java')
+for (const [source, expected] of [
+  ['int x=0; if(false && (1/x<1)) x=1; print(x);', '0\n'],
+  ['int x=0; if(true || (1/x<1)) x=1; print(x);', '1\n'],
+  ['int x=0; if(true && (1<2)) x=1; print(x);', '1\n'],
+  ['int x=0; if(false || (1<2)) x=1; print(x);', '1\n']
+]) {
+  const result = run('c', source)
+  assert.equal(result.status, 0, `short-circuit case: ${result.stderr}`)
+  assert.equal(result.stdout, expected)
+  assert.equal(result.stderr, '')
+}
+
+console.log('PASS codeverse-run success, diagnostics, overflow, control flow, and short-circuit cases')

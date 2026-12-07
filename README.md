@@ -2,6 +2,23 @@
 
 CodeVerse is a browser-based workspace for writing and running C, C++, and Java. A React and Monaco frontend sends code and Standard Input to Vercel API functions, which submit it to Judge0 and return the result.
 
+## Render deployment
+
+CodeVerse serves the built React workspace and `POST /api/codeverse-run` from one Node server. The Docker build installs Flex, Bison, GCC and G++, runs the full compiler test suite, and builds the frontend in Render mode. Run uses CodeVerse's six-phase pipeline and interprets the generated target instructions.
+
+The supported subset uses shared educational syntax in C, C++, and Java modes. It covers initialized integers, assignments, arithmetic, nested blocks, conditions, short-circuit logic, loops, and `print(expression)`. Program stdin, general native-language libraries, and float or Boolean variable execution are outside the supported runtime subset.
+
+Build and run the image locally from the repository root:
+
+```sh
+docker build -t codeverse-render .
+docker run --rm -p 10000:10000 codeverse-render
+```
+
+In Render, choose a **Docker Web Service** from the branch containing the Dockerfile. Leave **Root Directory** blank, set **Dockerfile Path** to `./Dockerfile`, use `.` for the build context, leave **Docker Command** blank, and set **Health Check Path** to `/healthz`. Render supplies `PORT`. The service needs no Judge0 credentials.
+
+From the deployed site, verify the shared starter prints `5` in all three modes. Also try `int x = 0; for (int i = 0; i < 3; i = i + 1) { x = x + 2; } print(x);` for output `6`, `int x = ;` for a syntax error, `print(missing);` for a semantic error, and `print(5 / 0);` for a runtime error.
+
 ## Vercel Preview demo
 
 The Vercel build on this branch compiles the Flex/Bison front end and CodeVerse runner, runs the compiler tests, and bundles the Linux runner with `/api/codeverse-run`. The preview Run button uses CodeVerse's own TAC interpreter.

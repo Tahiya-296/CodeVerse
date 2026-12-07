@@ -112,6 +112,7 @@ int main(int argc, char **argv)
         return 1;
     }
 
+    tac_program_optimize(program);
     TacRuntimeDiagnostic runtime_diagnostic;
     TacRuntimeStatus runtime_status = tac_program_execute(
         program, stdout, &runtime_diagnostic);
