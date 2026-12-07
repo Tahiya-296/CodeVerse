@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "installCommand": "dnf install -y flex bison && npm ci",
+  "buildCommand": "node compiler/build.mjs --test && npm run build -- --mode vercel",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/codeverse-run.js": {
+      "includeFiles": "compiler/build/codeverse-run",
+      "maxDuration": 10
+    }
+  }
+}

@@ -1,133 +1,85 @@
 # CodeVerse
 
-CodeVerse is a frontend-only project for writing and editing C, C++, and Java in a browser. It brings a code editor, a Standard Input field, and result panels together in one workspace.
+CodeVerse is a browser-based educational compiler with C, C++, and Java modes. The React, Vite, and Monaco workspace uses CodeVerse's own compiler on Render.
 
-## Features
+[Open the live workspace](https://codeverse-7c3d.onrender.com/)
 
-- Monaco code editor with syntax highlighting, Find, word wrap, and a line and column indicator.
-- Separate drafts for each language while the page stays open.
-- Multiline Standard Input field and dedicated Output and Error panels.
-- Responsive layout with panels beside the editor on wider screens and below it on narrow screens.
+## Supported programs
 
-## Supported languages
+All three modes can run this shared starter:
 
-C, C++, and Java support editing and syntax highlighting only. Each language opens with starter code, and C++ is selected when the page first loads.
-
-| Language | Starter filename |
-| --- | --- |
-| C | `welcome.c` |
-| C++ | `welcome.cpp` |
-| Java | `Main.java` |
-
-## Technology stack
-
-- **React** renders the workspace and updates it as users interact with it.
-- **JavaScript and JSX** define how the interface behaves and how its components are structured.
-- **CSS** controls spacing, colors, and the responsive layout.
-- **Monaco Editor** provides the editing area, syntax highlighting, and Find.
-- **Vite** starts the local development server and builds the frontend for production.
-- **npm** installs dependencies and runs project scripts.
-
-## Project structure
-
-```text
-index.html                            HTML entry page
-src/
-  main.jsx                            Starts React
-  App.jsx                             Assembles the page
-  styles.css                          Styles and responsive layout
-  components/
-    AppHeader.jsx                     Site header
-    CodeEditor.jsx                    Editor, language selector, and cursor display
-    CompilerWorkspace.jsx             Drafts, Standard Input, Run, and result panels
-package.json                          Dependencies and npm scripts
-package-lock.json                     Exact dependency versions
-vite.config.js                        Vite and React plugin configuration
+```c
+int x = 2;
+x = x + 3;
+print(x);
 ```
 
-## Installation and setup
+It prints `5` followed by a newline. The workspace uses `welcome.c`, `welcome.cpp`, and `Main.java` for the three modes, and keeps a separate draft for each while the page is open.
 
-- Git, to clone the repository.
-- Node.js 20.19 or later within the 20.x series, or Node.js 22.12 or later.
-- npm, which comes with Node.js.
+The supported runtime subset includes initialized signed 32-bit integers, assignments, arithmetic, nested blocks, comparisons, short-circuit logical conditions, `if`/`else`, `while`, `for`, and `print(expression);`. Program input, float or Boolean variables, and conventional C/C++ output statements such as `printf()` and `cout` are outside this subset.
+
+## Six compiler phases
+
+1. **Lexical analysis** — Flex turns source text into tokens.
+2. **Syntax analysis** — Bison checks the grammar and builds an abstract syntax tree (AST).
+3. **Semantic analysis** — The symbol table tracks variable declarations and scopes. The analyzer checks types and resolves variable references and assignment targets.
+4. **Intermediate code generation** — The compiler lowers the AST to three-address code (TAC).
+5. **Code optimization** — Constant folding simplifies arithmetic on literals while preserving runtime errors and short-circuit behavior.
+6. **Target code generation** — TAC becomes instructions for CodeVerse's educational virtual machine, which executes them and produces output.
+
+See the [compiler guide](compiler/README.md) and [Member 2 semantic analysis notes](member-2/README.md) for implementation details.
+
+## Run locally or deploy on Render
+
+Build and run the same Docker configuration used by Render from the repository root:
 
 ```sh
-git clone https://github.com/Tahiya-296/CodeVerse.git
-cd CodeVerse
-npm install
+docker build -t codeverse-render .
+docker run --rm -p 127.0.0.1:10000:10000 codeverse-render
 ```
 
-The current frontend requires no environment variables or backend service.
+Open [localhost on port 10000](http://localhost:10000/). The Dockerfile installs Flex, Bison, GCC, and G++, runs the compiler tests, builds the frontend in Render mode, and starts `server/render.js`.
 
-## Running locally
+On Render, use a **Docker Web Service** with Dockerfile path `./Dockerfile`, build context `.`, and health check path `/healthz`. Leave Root Directory and Docker Command blank for this repository layout. Render supplies `PORT`. The service needs no Judge0 credentials.
 
-From the project folder, start the development server.
+For local development outside Docker, use Node.js 20.19 or later in the 20.x series, or Node.js 22.12 or later, plus Flex, Bison 2.7 or later, a C11 compiler, and an archiver.
 
 ```sh
-npm run dev
+npm ci
+node compiler/build.mjs --test
+npm run build -- --mode render
+node server/render.js
 ```
 
-Open the URL printed by Vite, usually `http://localhost:5173`. Choose a language, edit its starter code, and try entering multiple lines in Standard Input.
+For Vite development with native execution, first build the runner, then set `VITE_CODEVERSE_LOCAL_DEMO=1` and server-side `CODEVERSE_RUNNER_PATH` to the absolute path of `compiler/build/codeverse-run` (`codeverse-run.exe` on Windows), and run `npm run dev`. The Vercel preview configuration also builds its own runner for `/api/codeverse-run`.
 
-## Production build and preview
+## Native compiler API
 
-```sh
-npm run build
-npm run preview
+Send JSON to `POST /api/codeverse-run` with `Content-Type: application/json`.
+
+```json
+{
+  "language": "c",
+  "sourceCode": "int x = 2; x = x + 3; print(x);",
+  "input": ""
+}
 ```
 
-The build writes the frontend files to `dist/`. To inspect that build locally, open the URL printed by the preview command.
+The shared [request validator](member-2/utils/validation.js) accepts `c`, `cpp`, and `java` and requires nonempty source. Source is limited to 100 KiB and the JSON body to 180 KiB. The native runner accepts `input` omitted or empty and applies a three-second execution timeout.
 
-## Current limitations
+A completed request returns HTTP 200 with `success: true`, `stdout`, `stderr`, and a `status` of `success`, `compile-error`, or `runtime-error`. Check `status` to distinguish program output from a compilation or runtime diagnostic. Invalid requests and runner failures use `{ "success": false, "error": { "message": "…" } }` with an HTTP error status. A runner timeout returns HTTP 504.
 
-**Run is a placeholder. It does not compile or execute code.** The workspace initially displays “Execution service not connected.” Clicking Run adds “No code was run.” The Output panel continues to show “No output yet.” and the Error panel continues to show “No error results yet.”
+## Testing
 
-Language drafts and Standard Input are held in memory. Reloading the page restores the starter drafts and clears Standard Input.
+- `node compiler/build.mjs --test` exercises the compiler phases, diagnostics, and native runner.
+- `npm test` exercises shared request validation and the legacy Judge0 client and handlers with mocked responses.
+- `npm run build -- --mode render` builds the frontend with the native endpoint active.
+- For a deployed smoke test, check `GET /healthz`, run the starter in all three modes, and try `int x = ;`, `print(missing);`, and `print(5 / 0);` for syntax, semantic, and runtime diagnostics.
 
-## Future backend integration
+## Legacy Judge0 integration
 
-A future backend could receive the selected language, source code, and Standard Input, then send output or errors back to the workspace.
+The previous Vercel integration remains in the repository for reference and compatibility. It submits programs through `POST /api/execute` and polls `GET /api/submissions/:token`. Its request, result, and error formats are documented in the [legacy API contract](member-2/docs/API_CONTRACT.md), and its tests mock the provider.
 
----
+For that legacy workflow, [.env.example](.env.example) lists the server-side settings. Configure `JUDGE0_API_URL` and the `JUDGE0_LANGUAGE_C`, `JUDGE0_LANGUAGE_CPP`, and `JUDGE0_LANGUAGE_JAVA` IDs for the chosen provider. Supply `JUDGE0_API_KEY` and `JUDGE0_API_HOST` only if the provider requires them. Keep credentials in server-side environment variables or an ignored `.env.local` file. Render uses the native compiler API described above.
 
-### Backend and Judge0 (Member 2)
-
-Member 2 backend work for the existing React and Vite application. The backend will use Vercel serverless functions and Judge0; submitted source code will never run inside the CodeVerse Node.js process.
-
-### Architecture
-
-- `api/execute.js` accepts the workspace's current `language`, `sourceCode`, and `input` fields and creates a Judge0 submission.
-- `api/submissions/[token].js` retrieves one submission result so clients can poll while Judge0 processes it.
-- `member-2/services/` contains Judge0 HTTP integration.
-- `member-2/utils/` contains language mapping and request validation.
-- `member-2/tests/` contains backend tests that can mock Judge0.
-- `member-2/docs/API_CONTRACT.md` defines the frontend-facing contract.
-
-The current frontend uses `c`, `cpp`, and `java` language identifiers. Its Run workflow posts the selected language, source code, and standard input to `POST /api/execute`, then polls `GET /api/submissions/:token` and displays stdout and compiler/runtime errors in the existing result areas.
-
-### Environment
-
-Configure these server-side Vercel environment variables for the selected Judge0 provider:
-
-- `JUDGE0_API_URL`: base URL for the Judge0 API, including any required `/api` path.
-- `JUDGE0_API_KEY`: provider API key, if required.
-- `JUDGE0_API_HOST`: provider host header, if required.
-- `JUDGE0_LANGUAGE_C`, `JUDGE0_LANGUAGE_CPP`, `JUDGE0_LANGUAGE_JAVA`: IDs from the configured instance's language listing.
-
-The service sends `JUDGE0_API_KEY` as `X-RapidAPI-Key` and `JUDGE0_API_HOST` as `X-RapidAPI-Host` when set. Only set credentials required by your provider. Never add secrets to Vite variables or client code. Confirm each language ID against the configured instance's `/languages` listing before use. No Judge0 URL or credentials are configured in this repository, so no IDs are assumed and live connectivity has not been claimed.
-
-Copy `.env.example` to `.env.local` for local server-side configuration. Local `.env*` files are ignored by Git. Do not commit them.
-
-### Local development
-
-Vite alone does not serve Vercel `/api` functions. Install/use the Vercel CLI and run `npx vercel dev` from the repository root to exercise the Vercel functions with the Vite frontend. `npm run dev` remains the frontend-only workflow. Provide server-side settings through Vercel environment variables or a local `.env.local` file (never a `VITE_` variable).
-
-### API and testing
-
-`member-2/services/judge0Service.js` provides asynchronous submission creation and result retrieval. It passes stdin, applies CPU, wall-time, and memory limits, validates provider responses, and maps network, timeout, authentication, rate-limit, and provider errors to safe service errors. Run `npm test` for dependency-free tests with mocked responses; these do not prove live provider connectivity. Live checks require valid server-side provider configuration.
-
-Read [the API contract](docs/API_CONTRACT.md) for the frontend-facing request, result, and error shapes. Polling runs once per second for up to 30 seconds; a still-processing submission is reported as taking longer than expected.
-
-### Deployment
-
-Deploy the repository through Vercel with the root directory set to this project. Add the required Judge0 variables in Vercel's server-side Environment Variables settings for each target environment. Vercel discovers functions under the root `api/` directory; the frontend and Vite build remain in their current locations.
+See [frontend development progress](DEVELOPMENT_PROGRESS.md) for earlier milestones.
